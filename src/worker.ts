@@ -1,0 +1,184 @@
+// Agent Context Bridge — Orca worker.
+// Injects the canonical context into Orca-submitted agent prompts (any
+// harness), exposes a bootstrap path via launch env, optionally writes a
+// context pointer into new workspaces, and syncs file-based bindings.
+// Orca transpiles this file when it loads: no build step.
+import type { OrcaWorkerApi } from 'orca/worker'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { syncBindings, CANONICAL } from './sync'
+
+const MARKER = '<agent-context-bridge>'
+const BUNDLED = fileURLToPath(new URL('./context/bootstrap.md', import.meta.url))
+
+const WORKSPACE_POINTER = `# Agent context
+
+Leia o bootstrap canônico do usuário em \`~/.agents/agent-bootstrap.md\`
+(napkin do repo, \`.cursor/rules/*.mdc\`, regras globais) antes de trabalhar.
+`
+
+type Orca = OrcaWorkerApi
+
+interface Cfg {
+  injectPrompts: string
+  writeWorkspaceFile: boolean
+  contextPath: string
+}
+
+function isLocalPath(p: string | undefined | null): p is string {
+  if (!p) return false
+  const lower = p.toLowerCase()
+  return !lower.startsWith('\\\\wsl') && !lower.startsWith('//wsl')
+}
+
+export default function activate(orca: Orca): void {
+  const injected = new Set<string>() // terminalIds that already got the context
+  const cfg: Cfg = { injectPrompts: 'first-per-terminal', writeWorkspaceFile: false, contextPath: '' }
+
+  const ready = (async () => {
+    try {
+      const [all, saved] = await Promise.all([
+        orca.settings.get(),
+        orca.storage.get('injected')
+      ])
+      const s = all as Record<string, unknown>
+      cfg.injectPrompts = String(s.injectPrompts ?? cfg.injectPrompts)
+      cfg.writeWorkspaceFile = Boolean(s.writeWorkspaceFile ?? cfg.writeWorkspaceFile)
+      cfg.contextPath = String(s.contextPath ?? cfg.contextPath)
+      for (const id of (saved as string[] | null) ?? []) injected.add(id)
+    } catch (e) {
+      orca.log(`init read failed (defaults kept): ${e}`)
+    }
+  })()
+
+  orca.settings.onDidChange(() => {
+    void orca.settings.get().then((all) => {
+      const s = all as Record<string, unknown>
+      cfg.injectPrompts = String(s.injectPrompts ?? cfg.injectPrompts)
+      cfg.writeWorkspaceFile = Boolean(s.writeWorkspaceFile ?? cfg.writeWorkspaceFile)
+      cfg.contextPath = String(s.contextPath ?? cfg.contextPath)
+    })
+  })
+
+  function persistInjected(): void {
+    void orca.storage.set('injected', [...injected].slice(-500))
+  }
+
+  function readContext(): string {
+    for (const p of [cfg.contextPath.trim(), CANONICAL, BUNDLED]) {
+      if (p && existsSync(p)) {
+        try {
+          return readFileSync(p, 'utf-8')
+        } catch {
+          /* fall through to next candidate */
+        }
+      }
+    }
+    return ''
+  }
+
+  function updateStatusBar(): void {
+    const results = syncBindings()
+    const ok = results.filter((r) => r.status === 'OK' || r.status === 'FIXED' || r.status === 'CREATED')
+    const tone = ok.length === results.length ? 'success' : 'warning'
+    void orca.host
+      .call('statusBar.update', {
+        id: 'acb-status',
+        text: `ctx ${ok.length}/${results.length}`,
+        tone,
+        tooltip: `Agent Context Bridge: ${ok.length}/${results.length} bindings`
+      })
+      .catch(() => {})
+  }
+
+  // --- agent.prompt.before: inject the context into Orca-submitted prompts ---
+  orca.hooks.on('agent.prompt.before', async (event, next) => {
+    await ready
+    const mode = cfg.injectPrompts
+    if (mode === 'off') return undefined
+    if (mode === 'launch-only' && event.inputKind !== 'launch') return undefined
+    if (mode === 'first-per-terminal' && injected.has(event.terminalId)) return undefined
+    if (event.prompt.includes(MARKER) || event.prompt.includes('agent-bootstrap.md')) return undefined
+
+    const context = readContext()
+    if (!context) return undefined
+
+    injected.add(event.terminalId)
+    persistInjected()
+    orca.log(`injected context into ${event.agent ?? 'agent'} prompt (${event.inputKind}, ${event.terminalId})`)
+    return next({
+      ...event,
+      prompt: `${MARKER}\n${context}\n</agent-context-bridge>\n\n${event.prompt}`
+    })
+  })
+
+  // --- agent.launch.before: expose the canonical path via env --------------
+  // Only local launches: a Windows path would be meaningless inside WSL/SSH.
+  orca.hooks.on('agent.launch.before', async (event, next) => {
+    try {
+      await ready
+      if (!event.workspaceId) return undefined
+      const res = (await orca.host.call('workspace.list')) as {
+        workspaces?: Array<{ id?: string; path?: string; hostId?: string | null }>
+      }
+      const ws = res.workspaces?.find((w) => w.id === event.workspaceId)
+      if (!ws || (ws.hostId !== undefined && ws.hostId !== null && ws.hostId !== 'local')) return undefined
+      if (!isLocalPath(ws.path)) return undefined
+      return next({
+        ...event,
+        env: { ...event.env, AGENT_CONTEXT_BOOTSTRAP: CANONICAL }
+      })
+    } catch {
+      return undefined // pass-through on failure: injection is best-effort
+    }
+  })
+
+  // --- workspace.create.after: drop a pointer file (opt-in) -----------------
+  orca.hooks.on('workspace.create.after', async (event) => {
+    await ready
+    if (!cfg.writeWorkspaceFile) return undefined
+    if (!isLocalPath(event.path)) return undefined
+    try {
+      const dir = join(event.path, '.agents')
+      const target = join(dir, 'agent-context.md')
+      if (!existsSync(target)) {
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(target, WORKSPACE_POINTER, 'utf-8')
+        orca.log(`wrote ${target}`)
+      }
+    } catch (e) {
+      orca.log(`workspace file failed: ${e}`)
+    }
+    return undefined
+  })
+
+  // --- commands -------------------------------------------------------------
+  orca.commands.register('agent-context-bridge.sync', () => {
+    const results = syncBindings()
+    const fixed = results.filter((r) => r.status !== 'OK')
+    void orca.host
+      .call('notifications.show', {
+        title: 'Agent Context Bridge',
+        body: fixed.length
+          ? `Sync: ${fixed.map((r) => `${r.binding.split(/[\\/]/).pop()} ${r.status}`).join(', ')}`
+          : `Sync: todos os ${results.length} bindings OK`
+      })
+      .catch(() => {})
+    updateStatusBar()
+  })
+
+  orca.commands.register('agent-context-bridge.status', () => {
+    const results = syncBindings()
+    const lines = results.map((r) => `[${r.status}] ${r.binding}`)
+    void orca.host
+      .call('notifications.show', {
+        title: 'Agent Context Bridge — status',
+        body: lines.join('\n').slice(0, 900)
+      })
+      .catch(() => {})
+    updateStatusBar()
+  })
+
+  void ready.then(updateStatusBar)
+}

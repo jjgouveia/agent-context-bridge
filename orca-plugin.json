@@ -1,0 +1,70 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-context-bridge",
+  "name": "Agent Context Bridge",
+  "version": "0.1.0",
+  "description": "Injects your canonical context (bootstrap, napkins, rules) into every agent Orca launches — any harness, one source of truth.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "settings:own" },
+    { "kind": "workspace:read" },
+    { "kind": "notifications:show" }
+  ],
+  "contributes": {
+    "hooks": [
+      { "event": "agent.prompt.before" },
+      { "event": "agent.launch.before" },
+      { "event": "workspace.create.after" }
+    ],
+    "commands": [
+      {
+        "id": "agent-context-bridge.sync",
+        "title": "Agent Context Bridge: Sync bindings"
+      },
+      {
+        "id": "agent-context-bridge.status",
+        "title": "Agent Context Bridge: Show status"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "acb-status",
+        "text": "ctx",
+        "icon": "link",
+        "tooltip": "Agent Context Bridge — press to sync bindings",
+        "command": "agent-context-bridge.sync"
+      }
+    ],
+    "settings": [
+      {
+        "key": "injectPrompts",
+        "title": "Inject context into agent prompts",
+        "description": "When Orca submits a prompt to an agent (launch, dispatch, issue): inject the canonical context.",
+        "type": "string",
+        "enum": ["first-per-terminal", "launch-only", "all", "off"],
+        "enumLabels": ["First prompt per terminal", "Launch prompts only", "Every Orca prompt", "Off"],
+        "default": "first-per-terminal"
+      },
+      {
+        "key": "writeWorkspaceFile",
+        "title": "Write context pointer into new workspaces",
+        "description": "On workspace creation, write .agents/agent-context.md pointing at the canonical bootstrap.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "contextPath",
+        "title": "Canonical bootstrap path (override)",
+        "description": "Absolute path to your bootstrap markdown. Empty = ~/.agents/agent-bootstrap.md, falling back to the bundled default.",
+        "type": "string",
+        "default": ""
+      }
+    ]
+  }
+}
