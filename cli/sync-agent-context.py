@@ -1,17 +1,17 @@
-# sync-agent-context.py — camada de contexto cross-agent
+# sync-agent-context.py — camada de contexto cross-agent (standalone, sem Orca)
 #
 # Garante que todo harness de agente (Devin, Cursor, Windsurf, Claude Code,
 # Codex, OpenCode, Antigravity) receba o bootstrap canônico
 # `~/.agents/agent-bootstrap.md`, usando o mecanismo NATIVO de cada um
-# (regras auto-load, SessionStart hook, campo `instructions`, AGENTS.md).
+# (regras auto-load, SessionStart hook, campo `instructions`, AGENTS.md),
+# e registra o MCP server do projeto nos configs globais dos harnesses.
 #
 # Idempotente: rode de novo a qualquer momento; só repara o que falta.
 # Novo harness? Adicione um binding abaixo e rode o script.
 #
-# Uso: python %USERPROFILE%\.agents\sync-agent-context.py
+# Uso: python cli/sync-agent-context.py   (na raiz deste repo)
 
 import json
-import os
 import shutil
 import sys
 from pathlib import Path
@@ -19,11 +19,33 @@ from pathlib import Path
 HOME = Path.home()
 BOOTSTRAP = HOME / ".agents" / "agent-bootstrap.md"
 BOOTSTRAP_POSIX = str(BOOTSTRAP).replace("\\", "/")
+RTK = HOME / ".claude" / "RTK.md"
 POINTER = (
-    "No início de toda sessão, leia `C:\\Users\\gouvi\\.agents\\agent-bootstrap.md` "
-    "e siga-o\n(napkin do repo, `.cursor/rules/*.mdc`, RTK, regras Windsurf, "
+    f"No início de toda sessão, leia `{BOOTSTRAP}` e siga-o\n"
+    "(napkin do repo, `.cursor/rules/*.mdc`, RTK, regras Windsurf, "
     "convenções de commit).\n"
 )
+
+# O MCP server shipped no repo (src/mcp-server.mjs) — stdio JSON-RPC sem deps.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+MCP_SERVER = REPO_ROOT / "src" / "mcp-server.mjs"
+MCP_NAME = "agent-context-bridge"
+
+BOOTSTRAP_SEED = """# agent-bootstrap.md — contexto global compartilhado
+
+Este é o arquivo canônico de contexto cross-agent. Edite-o com as regras,
+convenções e guardrails que todo agente deve seguir — independente de harness
+(Cursor, Claude Code, Codex, OpenCode, Antigravity, Windsurf, Devin).
+
+## Convenções de commit
+
+- Conventional commits humanos, focados no *porquê*.
+- Sem trailers de ferramenta de IA (Co-authored-by, Generated with…).
+
+## Regras globais
+
+- (escreva aqui as suas)
+"""
 
 results = []
 
@@ -32,7 +54,21 @@ def report(binding, status, detail=""):
     results.append((binding, status, detail))
 
 
-# --- Bindings de arquivo simples: garantir que contenham o ponteiro ----------
+def backup(p: Path):
+    shutil.copy2(p, str(p) + ".bak-agent-context-bridge")
+
+
+# --- 0. O bootstrap canônico: semeia um template se não existir ---------------
+
+if BOOTSTRAP.exists():
+    report(str(BOOTSTRAP), "OK")
+else:
+    BOOTSTRAP.parent.mkdir(parents=True, exist_ok=True)
+    BOOTSTRAP.write_text(BOOTSTRAP_SEED, encoding="utf-8")
+    report(str(BOOTSTRAP), "CREATED", "bootstrap inicial semeado — edite com suas regras")
+
+
+# --- 1. Bindings de arquivo simples: garantir que contenham o ponteiro --------
 
 def ensure_file_binding(path: Path, create_content: str, needle="agent-bootstrap.md"):
     if path.exists():
@@ -58,7 +94,7 @@ alwaysApply: true
 Resumo: leia `.claude/napkin.md` (em worktree sem o arquivo, resolva o checkout
 principal via `git rev-parse --path-format=absolute --git-common-dir` ->
 `<dir>\\..\\.claude\\napkin.md`), `.cursor/rules/*.mdc` do repo e o RTK
-(`C:\\Users\\gouvi\\.claude\\RTK.md`).
+(`{RTK}`).
 """
 
 AGENTS_MD = f"""# Instruções globais
@@ -67,84 +103,145 @@ AGENTS_MD = f"""# Instruções globais
 
 ensure_file_binding(HOME / ".cursor/rules/agent-bootstrap.mdc", CURSOR_MDC)
 ensure_file_binding(HOME / ".claude/CLAUDE.md", "\n" + POINTER)
-ensure_file_binding(
-    HOME / ".codeium/windsurf/memories/global_rules.md", POINTER
-)
+ensure_file_binding(HOME / ".codeium/windsurf/memories/global_rules.md", POINTER)
 ensure_file_binding(HOME / ".codex/AGENTS.md", AGENTS_MD)
 ensure_file_binding(HOME / ".config/opencode/AGENTS.md", AGENTS_MD)
 ensure_file_binding(HOME / ".gemini/GEMINI.md", AGENTS_MD)
 
-# --- Bindings JSON (injeção de conteúdo, não só ponteiro) --------------------
 
-def backup(p: Path):
-    shutil.copy2(p, str(p) + ".bak-agent-bootstrap")
+# --- 2. Bindings JSON (injeção de conteúdo, não só ponteiro) ------------------
+
+def load_json(p: Path):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def save_json(p: Path, data):
+    if p.exists():
+        backup(p)
+    p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 # opencode.json -> "instructions": [bootstrap]
 oc = HOME / ".config/opencode/opencode.json"
 if oc.exists():
-    data = json.loads(oc.read_text(encoding="utf-8"))
-    instr = data.setdefault("instructions", [])
-    if BOOTSTRAP_POSIX not in instr:
-        backup(oc)
-        instr.append(BOOTSTRAP_POSIX)
-        oc.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        report(str(oc), "FIXED", "instructions += bootstrap")
-    else:
-        report(str(oc), "OK")
+    data = load_json(oc)
+    if data is not None:
+        instr = data.setdefault("instructions", [])
+        if BOOTSTRAP_POSIX not in instr:
+            instr.append(BOOTSTRAP_POSIX)
+            save_json(oc, data)
+            report(str(oc), "FIXED", "instructions += bootstrap")
+        else:
+            report(str(oc) + " (instructions)", "OK")
+else:
+    report(str(oc), "SKIPPED", "opencode.json não existe")
 
 # codex hooks.json -> SessionStart hook que imprime o bootstrap
 cx = HOME / ".codex/hooks.json"
-cx_cmd = (
-    "cat >/dev/null || true; "
-    f"cat '{BOOTSTRAP_POSIX}' 2>/dev/null || true"
-)
-cx_cmd_win = (
-    f'if exist "{BOOTSTRAP}" (type "{BOOTSTRAP}")'
-)
+cx_cmd = f"cat >/dev/null || true; cat '{BOOTSTRAP_POSIX}' 2>/dev/null || true"
+cx_cmd_win = f'if exist "{BOOTSTRAP}" (type "{BOOTSTRAP}")'
 if cx.exists():
-    data = json.loads(cx.read_text(encoding="utf-8"))
-    hooks_root = data.setdefault("hooks", {})
-    ss = hooks_root.setdefault("SessionStart", [{"matcher": "startup|resume", "hooks": []}])
-    if "agent-bootstrap.md" not in json.dumps(ss):
-        backup(cx)
-        ss[0].setdefault("hooks", []).insert(0, {
-            "type": "command",
-            "command": cx_cmd,
-            "commandWindows": cx_cmd_win,
-            "timeout": 5,
-            "statusMessage": "Loading agent bootstrap",
-        })
-        cx.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        report(str(cx), "FIXED", "SessionStart hook adicionado")
-    else:
-        report(str(cx), "OK")
+    data = load_json(cx)
+    if data is not None:
+        hooks_root = data.setdefault("hooks", {})
+        ss = hooks_root.setdefault("SessionStart", [{"matcher": "startup|resume", "hooks": []}])
+        if "agent-bootstrap.md" not in json.dumps(ss):
+            ss[0].setdefault("hooks", []).insert(0, {
+                "type": "command",
+                "command": cx_cmd,
+                "commandWindows": cx_cmd_win,
+                "timeout": 5,
+                "statusMessage": "Loading agent bootstrap",
+            })
+            save_json(cx, data)
+            report(str(cx), "FIXED", "SessionStart hook adicionado")
+        else:
+            report(str(cx), "OK")
+else:
+    report(str(cx), "SKIPPED", "hooks.json não existe")
 
 # claude settings.json -> SessionStart hook que imprime o bootstrap
 cl = HOME / ".claude/settings.json"
 if cl.exists():
-    data = json.loads(cl.read_text(encoding="utf-8"))
-    hooks_root = data.setdefault("hooks", {})
-    ss = hooks_root.setdefault("SessionStart", [])
-    if "agent-bootstrap.md" not in json.dumps(ss):
-        backup(cl)
-        ss.insert(0, {
-            "hooks": [{
-                "type": "command",
-                "command": "C:\\WINDOWS\\System32\\cmd.exe",
-                "args": ["/d", "/c", "type", str(BOOTSTRAP)],
-                "timeout": 5,
-            }]
-        })
-        cl.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        report(str(cl), "FIXED", "SessionStart hook adicionado")
-    else:
-        report(str(cl), "OK")
+    data = load_json(cl)
+    if data is not None:
+        hooks_root = data.setdefault("hooks", {})
+        ss = hooks_root.setdefault("SessionStart", [])
+        if "agent-bootstrap.md" not in json.dumps(ss):
+            ss.insert(0, {
+                "hooks": [{
+                    "type": "command",
+                    "command": "C:\\WINDOWS\\System32\\cmd.exe",
+                    "args": ["/d", "/c", "type", str(BOOTSTRAP)],
+                    "timeout": 5,
+                }]
+            })
+            save_json(cl, data)
+            report(str(cl), "FIXED", "SessionStart hook adicionado")
+        else:
+            report(str(cl), "OK")
+else:
+    report(str(cl), "SKIPPED", "settings.json não existe")
 
-# --- Relatório ---------------------------------------------------------------
+
+# --- 3. Bindings MCP: registra o server nos configs globais -------------------
+# Assim até CLI rodado à mão (agy, opencode, claude…) ganha a tool
+# read_agent_context — sem passar pelo Orca.
+
+def mcp_entry_stdio():
+    return {"command": "node", "args": [str(MCP_SERVER)]}
+
+
+def mcp_entry_opencode():
+    return {"type": "local", "command": ["node", str(MCP_SERVER)], "enabled": True}
+
+
+def ensure_mcp_binding(target: Path, key: str, make, create_if_missing=True):
+    data = load_json(target) if target.exists() else None
+    if data is None:
+        if not create_if_missing:
+            report(str(target), "SKIPPED", "arquivo não existe")
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps({key: {MCP_NAME: make()}}, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        report(str(target), "CREATED")
+        return
+    servers = data.setdefault(key, {})
+    wanted = make()
+    current = servers.get(MCP_NAME)
+    if current is None:
+        servers[MCP_NAME] = wanted
+        save_json(target, data)
+        report(str(target), "FIXED", "MCP server registrado")
+    elif current != wanted:
+        servers[MCP_NAME] = wanted
+        save_json(target, data)
+        report(str(target), "FIXED", "MCP server repointed")
+    else:
+        report(str(target), "OK")
+
+
+if MCP_SERVER.exists():
+    ensure_mcp_binding(HOME / ".cursor/mcp.json", "mcpServers", mcp_entry_stdio)
+    ensure_mcp_binding(HOME / ".codeium/windsurf/mcp_config.json", "mcpServers", mcp_entry_stdio)
+    ensure_mcp_binding(HOME / ".gemini/config/mcp_config.json", "mcpServers", mcp_entry_stdio)
+    ensure_mcp_binding(HOME / ".claude.json", "mcpServers", mcp_entry_stdio, create_if_missing=False)
+    if oc.exists():
+        ensure_mcp_binding(oc, "mcp", mcp_entry_opencode, create_if_missing=False)
+else:
+    report(str(MCP_SERVER), "SKIPPED", "mcp-server.mjs não encontrado ao lado do script — bindings MCP pulados")
+
+
+# --- Relatório -----------------------------------------------------------------
 
 print(f"\nBootstrap canonico: {BOOTSTRAP} ({'existe' if BOOTSTRAP.exists() else 'FALTANDO!'})\n")
-width = max(len(b) for b, *_ in results) if results else 0
+width = max((len(b) for b, *_ in results), default=0)
 for binding, status, detail in results:
     print(f"[{status:7}] {binding.ljust(width)}  {detail}")
 print("\nBindings de repo (por projeto, checar manualmente): "

@@ -1,4 +1,11 @@
 {
+  "name": "agent-context-bridge",
+  "version": "0.1.0",
+  "description": "One canonical context file for every coding agent — Orca plugin + cross-harness binding sync",
+  "license": "MIT",
+  "bin": {
+    "agent-context-bridge-mcp": "src/mcp-server.mjs"
+  },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2"

@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // Agent Context Bridge — MCP server over stdio (newline-delimited JSON-RPC 2.0).
 // Exposes the canonical context to agents whose prompt path has no hook seam
 // (structured/chat sessions). The agent reads context://canonical once and has

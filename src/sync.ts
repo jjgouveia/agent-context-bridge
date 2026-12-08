@@ -121,6 +121,21 @@ const mcpEntryOpencode = () => ({ type: 'local', command: ['node', MCP_SERVER], 
 export function syncBindings(): BindingResult[] {
   const results: BindingResult[] = []
 
+  // The canonical bootstrap itself — seed it from the bundled template on
+  // first run so "edit ~/.agents/agent-bootstrap.md" is never a dead end.
+  if (!existsSync(CANONICAL)) {
+    try {
+      const seed = fileURLToPath(new URL('./context/bootstrap.md', import.meta.url))
+      mkdirSync(dirname(CANONICAL), { recursive: true })
+      writeFileSync(CANONICAL, readFileSync(seed, 'utf-8'), 'utf-8')
+      results.push({ binding: CANONICAL, status: 'CREATED', detail: 'bootstrap inicial semeado do template bundled' })
+    } catch (e) {
+      results.push({ binding: CANONICAL, status: 'ERROR', detail: String(e) })
+    }
+  } else {
+    results.push({ binding: CANONICAL, status: 'OK' })
+  }
+
   // File bindings — pointer into whatever each harness auto-loads
   ensureFileBinding(join(HOME, '.cursor', 'rules', 'agent-bootstrap.mdc'), CURSOR_MDC, results)
   ensureFileBinding(join(HOME, '.claude', 'CLAUDE.md'), POINTER, results)

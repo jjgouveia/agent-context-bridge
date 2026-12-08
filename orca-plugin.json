@@ -105,9 +105,10 @@
     "mcpServers": [
       {
         "name": "agent-context-bridge",
-        "command": "node",
+        "command": "npx",
         "args": [
-          "C:\\Users\\gouvi\\Documents\\Desenvolvimento\\agent-context-bridge\\src\\mcp-server.mjs"
+          "-y",
+          "github:jjgouveia/agent-context-bridge"
         ]
       }
     ]
