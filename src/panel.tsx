@@ -43,6 +43,7 @@ export function setup(ctx: PanelContext): void {
 function bindingIcon(b: AcbBinding): IconName {
   if (b.status === 'OK') return 'check'
   if (b.status === 'SKIPPED') return 'remove'
+  if (b.status === 'MISSING') return 'warning'
   if (b.status === 'ERROR') return 'error'
   return 'warning' // FIXED / CREATED — repaired by sync
 }
@@ -50,6 +51,7 @@ function bindingIcon(b: AcbBinding): IconName {
 function statusTone(status: string): 'success' | 'warning' | 'danger' | 'neutral' {
   if (status === 'OK') return 'success'
   if (status === 'SKIPPED') return 'neutral'
+  if (status === 'MISSING') return 'warning'
   if (status === 'ERROR') return 'danger'
   return 'warning'
 }

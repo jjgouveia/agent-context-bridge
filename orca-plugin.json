@@ -3,7 +3,7 @@
   "id": "agent-context-bridge",
   "name": "Agent Context Bridge",
   "version": "0.2.1",
-  "description": "Injects your canonical context (bootstrap, napkins, rules) into every agent Orca launches — any harness, one source of truth.",
+  "description": "Injects your canonical context (bootstrap, napkins, rules) into every agent Orca launches \u2014 any harness, one source of truth.",
   "engines": {
     "orca": ">=1.4.276"
   },
@@ -47,6 +47,10 @@
       {
         "id": "agent-context-bridge.status",
         "title": "Agent Context Bridge: Show status"
+      },
+      {
+        "id": "agent-context-bridge.unsync",
+        "title": "Agent Context Bridge: Remove bindings"
       }
     ],
     "panels": [
@@ -63,7 +67,7 @@
         "id": "acb-status",
         "text": "ACB",
         "icon": "link",
-        "tooltip": "Agent Context Bridge — press to sync bindings",
+        "tooltip": "Agent Context Bridge \u2014 press to sync bindings",
         "command": "agent-context-bridge.sync"
       }
     ],

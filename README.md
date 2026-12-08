@@ -90,10 +90,18 @@ orca plugin install jjgouveia/agent-context-bridge --json
 ```
 
 Requires approval (`trusted-worker`): it intercepts agent prompts/launches and
-runs binding sync on your machine. Review `orca plugin inspect` output first.
-Requires Orca ≥ 1.4.276 (`contributes.mcpServers`) and Node.js + npm on PATH —
-the MCP server ships as `npx -y github:jjgouveia/agent-context-bridge`, which
-downloads the package from this repo on first spawn (cached afterwards).
+writes bindings on your machine when you ask it to. Review `orca plugin inspect`
+output first. Requires Orca ≥ 1.4.276 (`contributes.mcpServers`) and Node.js +
+npm on PATH — the MCP server ships as `npx -y github:jjgouveia/agent-context-bridge`,
+which downloads the package from this repo on first spawn (cached afterwards).
+
+**Nothing is written on activation.** The plugin only inspects and reports until
+you run `Agent Context Bridge: Sync bindings` (command palette) or click Re-sync
+in the panel — that's the explicit consent point, and a one-time notification
+points you there after install. Sync only touches harnesses actually installed
+on your machine (detected by their config directories); it never creates config
+folders for tools you don't have. `Agent Context Bridge: Remove bindings`
+(`unsync`) reverts exactly what sync added — see [Uninstall](#uninstall).
 
 On first sync the plugin seeds `~/.agents/agent-bootstrap.md` if the file
 doesn't exist — and it doesn't start blank: it **harvests the instruction
@@ -131,8 +139,8 @@ missing pointers, registers the MCP server in each harness's global config
 - **"Context Bridge" panel** (right sidebar) — full detail: each binding's
   path, context source and size, injection mode, terminals already injected.
   Updates live on every injection.
-- **Commands** — `Agent Context Bridge: Sync bindings` and `Show status` in the
-  command palette.
+- **Commands** — `Sync bindings` (writes), `Show status` (read-only) and
+  `Remove bindings` (unsync) in the command palette.
 
 ## Settings (Settings → Plugins → Agent Context Bridge)
 
@@ -216,14 +224,23 @@ All of these were hit and solved during development:
 
 ## Uninstall
 
-```bash
+First remove the bindings, then the plugin:
+
+```
+Agent Context Bridge: Remove bindings   (command palette — the unsync command)
+```
+
+```
 orca plugin uninstall jjgouveia/agent-context-bridge
 ```
 
-Remove `~/.agents/agent-bootstrap.md` (it's yours), and optionally delete the
-pointer lines from each harness file and the `agent-context-bridge` entries
-from the MCP configs — `.bak-agent-context-bridge` backups hold the
-pre-install state of every JSON config.
+`unsync` removes only what the plugin added: pointer lines (current and legacy
+formats), the `.mdc` rule file (refuses if you edited it), the `instructions`
+entry, the SessionStart hook entries, and the `agent-context-bridge` MCP server
+entries — backing up every JSON before writing, never touching anything else.
+The canonical `~/.agents/agent-bootstrap.md` is your content and stays; delete
+it by hand if unwanted. `.bak-agent-context-bridge` files are left as a safety
+net — remove them by hand too, if you like.
 
 ## Project structure
 
@@ -343,10 +360,19 @@ orca plugin install jjgouveia/agent-context-bridge --json
 ```
 
 Exige aprovação (`trusted-worker`): intercepta prompts/launches de agentes e
-roda o sync de bindings na sua máquina. Confira `orca plugin inspect` antes.
-Requer Orca ≥ 1.4.276 (`contributes.mcpServers`) e Node.js + npm no PATH — o
-MCP server é distribuído como `npx -y github:jjgouveia/agent-context-bridge`,
+escreve bindings na sua máquina quando você pede. Confira `orca plugin inspect`
+antes. Requer Orca ≥ 1.4.276 (`contributes.mcpServers`) e Node.js + npm no PATH —
+o MCP server é distribuído como `npx -y github:jjgouveia/agent-context-bridge`,
 que baixa o pacote deste repo no primeiro spawn (cacheado depois).
+
+**Nada é escrito na ativação.** O plugin só inspeciona e reporta até você rodar
+`Agent Context Bridge: Sync bindings` (command palette) ou clicar Re-sync no
+painel — esse é o ponto de consentimento explícito, e uma notificação única te
+aponta pra ele depois da instalação. O sync só toca em harnesses de fato
+instalados na máquina (detectados pelos diretórios de config); nunca cria pasta
+de config pra ferramenta que você não tem. `Agent Context Bridge: Remove
+bindings` (`unsync`) reverte exatamente o que o sync adicionou — ver
+[Desinstalar](#desinstalar).
 
 No primeiro sync o plugin semeia `~/.agents/agent-bootstrap.md` se o arquivo
 não existir — e não começa em branco: ele **colhe os arquivos de instrução que
@@ -384,8 +410,8 @@ ponteiros faltantes, registra o MCP server nos configs globais de cada harness
 - **Painel "Context Bridge"** (sidebar direito) — detalhe completo: path de cada
   binding, fonte e tamanho do contexto, modo de injeção, terminais já injetados.
   Atualiza ao vivo a cada injeção.
-- **Comandos** — `Agent Context Bridge: Sync bindings` e `Show status` na
-  command palette.
+- **Comandos** — `Sync bindings` (escreve), `Show status` (somente leitura) e
+  `Remove bindings` (unsync) na command palette.
 
 ### Settings (Settings → Plugins → Agent Context Bridge)
 
@@ -470,14 +496,23 @@ Todos estes foram encontrados e resolvidos durante o desenvolvimento:
 
 ### Desinstalar
 
+Primeiro remova os bindings, depois o plugin:
+
+```
+Agent Context Bridge: Remove bindings   (command palette — comando unsync)
+```
+
 ```bash
 orca plugin uninstall jjgouveia/agent-context-bridge
 ```
 
-Remova `~/.agents/agent-bootstrap.md` (ele é seu), e opcionalmente as linhas
-de ponteiro de cada arquivo de harness e as entradas `agent-context-bridge`
-dos configs MCP — os backups `.bak-agent-context-bridge` guardam o estado
-pré-instalação de cada config JSON.
+O `unsync` remove só o que o plugin adicionou: linhas de ponteiro (formatos
+atual e legado), o arquivo de rule `.mdc` (se recusa se você editou), a entrada
+de `instructions`, os hooks de SessionStart e as entradas MCP
+`agent-context-bridge` — com backup de cada JSON antes de escrever, sem tocar
+em mais nada. O canônico `~/.agents/agent-bootstrap.md` é conteúdo seu e fica;
+apague à mão se quiser. Os `.bak-agent-context-bridge` ficam como rede de
+segurança — remova à mão também, se preferir.
 
 ### Estrutura do projeto
 

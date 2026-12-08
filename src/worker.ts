@@ -7,7 +7,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { syncBindings, CANONICAL } from './sync'
+import { syncBindings, unsyncBindings, CANONICAL } from './sync'
 import type { AcbState } from './protocol'
 
 const MARKER = '<agent-context-bridge>'
@@ -113,7 +113,9 @@ export default function activate(orca: Orca): void {
   function updateStatusBar(): void {
     let results
     try {
-      results = syncBindings()
+      // checkOnly: activation and status are read-only. Writes happen only
+      // on the explicit sync command or the panel Re-sync button.
+      results = syncBindings({ checkOnly: true })
     } catch (e) {
       orca.log(`statusBar syncBindings failed: ${e}`)
       return
@@ -275,7 +277,7 @@ export default function activate(orca: Orca): void {
 
   // --- panel requests -------------------------------------------------------
   function panelState(): AcbState {
-    const results = syncBindings()
+    const results = syncBindings({ checkOnly: true })
     const ok = results.filter((r) => r.status === 'OK' || r.status === 'FIXED' || r.status === 'CREATED')
     const homePrefix = (process.env.USERPROFILE ?? process.env.HOME ?? '') + '\\'
     const ctx = contextSource()
@@ -309,6 +311,7 @@ export default function activate(orca: Orca): void {
     return s
   })
   orca.panels.handle('acb.sync', () => {
+    syncBindings() // explicit user action: this is the write path
     const s = panelState()
     updateStatusBar()
     orca.panels.post('acb.changed', {})
@@ -331,7 +334,7 @@ export default function activate(orca: Orca): void {
   })
 
   orca.commands.register('agent-context-bridge.status', () => {
-    const results = syncBindings()
+    const results = syncBindings({ checkOnly: true })
     const lines = results.map((r) => `[${r.status}] ${r.binding}`)
     void orca.host
       .call('notifications.show', {
@@ -342,5 +345,25 @@ export default function activate(orca: Orca): void {
     updateStatusBar()
   })
 
-  void ready.then(updateStatusBar)
+  // First-activation guidance: once activation no longer writes, a fresh
+  // install would otherwise be invisible. Fire once (storage flag), and only
+  // when there's actually something to provision.
+  void ready.then(async () => {
+    updateStatusBar()
+    try {
+      const notified = await orca.storage.get('activation-notified')
+      if (notified) return
+      const missing = syncBindings({ checkOnly: true }).filter((r) => r.status === 'MISSING')
+      if (missing.length === 0) return // already provisioned: nothing to say
+      await orca.storage.set('activation-notified', true)
+      void orca.host
+        .call('notifications.show', {
+          title: 'Agent Context Bridge',
+          body: 'Installed. Run "Agent Context Bridge: Sync bindings" to provision your harness bindings.'
+        })
+        .catch(() => {})
+    } catch (e) {
+      orca.log(`activation notification failed: ${e}`)
+    }
+  })
 }

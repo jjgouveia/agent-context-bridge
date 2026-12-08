@@ -19,12 +19,7 @@ from pathlib import Path
 HOME = Path.home()
 BOOTSTRAP = HOME / ".agents" / "agent-bootstrap.md"
 BOOTSTRAP_POSIX = str(BOOTSTRAP).replace("\\", "/")
-RTK = HOME / ".claude" / "RTK.md"
-POINTER = (
-    f"No início de toda sessão, leia `{BOOTSTRAP}` e siga-o\n"
-    "(napkin do repo, `.cursor/rules/*.mdc`, RTK, regras Windsurf, "
-    "convenções de commit).\n"
-)
+POINTER = f"At the start of every session, read `{BOOTSTRAP}` and follow it.\n"
 
 # O MCP server shipped no repo (src/mcp-server.mjs) — stdio JSON-RPC sem deps.
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -168,19 +163,14 @@ def ensure_file_binding(path: Path, create_content: str, needle="agent-bootstrap
 
 
 CURSOR_MDC = f"""---
-description: Bootstrap de contexto cross-agent (napkin, rules do repo, RTK)
+description: Cross-agent context bootstrap (canonical rules file)
 alwaysApply: true
 ---
 # Agent bootstrap
 
-{POINTER}
-Resumo: leia `.claude/napkin.md` (em worktree sem o arquivo, resolva o checkout
-principal via `git rev-parse --path-format=absolute --git-common-dir` ->
-`<dir>\\..\\.claude\\napkin.md`), `.cursor/rules/*.mdc` do repo e o RTK
-(`{RTK}`).
-"""
+{POINTER}"""
 
-AGENTS_MD = f"""# Instruções globais
+AGENTS_MD = f"""# Global instructions
 
 {POINTER}"""
 
