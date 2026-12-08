@@ -153,13 +153,27 @@ export default function activate(orca: Orca): void {
   orca.hooks.on('agent.launch.before', async (event, next) => {
     try {
       await ready
+      orca.log(`launch.before: agent=${event.agent} ws=${event.workspaceId ?? 'null'} kind=${event.workspaceKind ?? 'null'}`)
       if (!event.workspaceId) return undefined
       const res = (await orca.host.call('workspace.list')) as {
         workspaces?: Array<{ id?: string; path?: string; hostId?: string | null }>
       }
-      const ws = res.workspaces?.find((w) => w.id === event.workspaceId)
-      if (!ws || (ws.hostId !== undefined && ws.hostId !== null && ws.hostId !== 'local')) return undefined
+      const wsId = event.workspaceId
+      // event.workspaceId is "<id>::<path>" for worktrees; workspace.list ids
+      // and path separators vary, so match on both, normalized.
+      const idPath = wsId.includes('::') ? wsId.slice(wsId.indexOf('::') + 2).replace(/\\/g, '/') : null
+      const ws = res.workspaces?.find(
+        (w) =>
+          w.id === wsId ||
+          (w.id !== undefined && wsId.startsWith(w.id + '::')) ||
+          (idPath !== null && w.path !== undefined && w.path.replace(/\\/g, '/') === idPath)
+      )
+      if (!ws || (ws.hostId !== undefined && ws.hostId !== null && ws.hostId !== 'local')) {
+        orca.log(`launch.before skip: ws ${ws ? 'found but remote' : 'not found'} (id=${wsId})`)
+        return undefined
+      }
       if (!isLocalPath(ws.path)) return undefined
+      orca.log(`launch env: AGENT_CONTEXT_BOOTSTRAP -> ${event.agent} (${event.terminalId ?? 'no-terminal'})`)
       return next({
         ...event,
         env: { ...event.env, AGENT_CONTEXT_BOOTSTRAP: CANONICAL }
