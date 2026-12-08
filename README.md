@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" alt="Agent Context Bridge" width="256" />
+</p>
+
 # Agent Context Bridge
 
 Ponte entre agentes de coding (Claude Code, Codex, OpenCode, Devin, Cursor,
