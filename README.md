@@ -91,14 +91,32 @@ orca plugin install jjgouveia/agent-context-bridge --json
 
 Requires approval (`trusted-worker`): it intercepts agent prompts/launches and
 runs binding sync on your machine. Review `orca plugin inspect` output first.
+Requires Orca ≥ 1.4.276 (`contributes.mcpServers`) and Node.js + npm on PATH —
+the MCP server ships as `npx -y github:jjgouveia/agent-context-bridge`, which
+downloads the package from this repo on first spawn (cached afterwards).
+
+On first sync the plugin seeds `~/.agents/agent-bootstrap.md` from the bundled
+template if the file doesn't exist — edit it with your real rules afterwards;
+sync never overwrites an existing bootstrap.
+
+**Verify it works:** launch any agent (terminal or chat) and ask *"do you have
+a tool called `read_agent_context`?"* — or make it call the tool and check the
+returned content is your bootstrap. In a terminal agent you can also look for
+the absence of an "MCP server failed" chip in the UI.
 
 ## Install (no Orca)
 
 ```bash
-python cli/sync-agent-context.py        # writes all bindings
+git clone https://github.com/jjgouveia/agent-context-bridge
+cd agent-context-bridge
+python cli/sync-agent-context.py        # writes all bindings, seeds the bootstrap
 ```
 
 Then edit `~/.agents/agent-bootstrap.md` — it's the deployed canonical file.
+The CLI is standalone (stdlib only), idempotent, and safe to re-run: it repairs
+missing pointers, registers the MCP server in each harness's global config
+(pointing at the repo's `src/mcp-server.mjs`), and backs up every JSON file to
+`.bak-agent-context-bridge` before writing.
 
 ## UI
 
@@ -240,14 +258,32 @@ orca plugin install jjgouveia/agent-context-bridge --json
 
 Exige aprovação (`trusted-worker`): intercepta prompts/launches de agentes e
 roda o sync de bindings na sua máquina. Confira `orca plugin inspect` antes.
+Requer Orca ≥ 1.4.276 (`contributes.mcpServers`) e Node.js + npm no PATH — o
+MCP server é distribuído como `npx -y github:jjgouveia/agent-context-bridge`,
+que baixa o pacote deste repo no primeiro spawn (cacheado depois).
+
+No primeiro sync o plugin semeia `~/.agents/agent-bootstrap.md` a partir do
+template bundled se o arquivo não existir — edite-o com as suas regras reais
+depois; o sync nunca sobrescreve um bootstrap existente.
+
+**Verificação:** lance qualquer agente (terminal ou chat) e pergunte *"você
+tem uma tool chamada `read_agent_context`?"* — ou mande chamar a tool e confira
+se o conteúdo retornado é o seu bootstrap. Num agente de terminal, também vale
+procurar a ausência do chip "MCP server failed" na UI.
 
 ### Instalação (sem Orca)
 
 ```bash
-python cli/sync-agent-context.py        # grava todos os bindings
+git clone https://github.com/jjgouveia/agent-context-bridge
+cd agent-context-bridge
+python cli/sync-agent-context.py        # grava todos os bindings, semeia o bootstrap
 ```
 
 Depois edite `~/.agents/agent-bootstrap.md` — é o arquivo canônico publicado.
+O CLI é standalone (só stdlib), idempotente e seguro de re-rodar: repara
+ponteiros faltantes, registra o MCP server nos configs globais de cada harness
+(apontando para o `src/mcp-server.mjs` do repo) e faz backup de todo JSON em
+`.bak-agent-context-bridge` antes de escrever.
 
 ### UI
 

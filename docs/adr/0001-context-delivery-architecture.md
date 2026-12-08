@@ -81,10 +81,12 @@ Schema verificado no código do Orca: `{name, url | command, args?, env?}`,
 **sem `cwd` e sem placeholder `${pluginDir}`** — `command`/`args` vão verbatim.
 O agente spawna o command com **cwd = workspace**, então path relativo em `args`
 morre com `Cannot find module` (o spawn falha silencioso na UI: só aparece
-"MCP server failed" e o agente reporta não ter a tool). No dev-load usamos
-path absoluto; pra publicação o caminho portátil é empacotar o server como
-pacote npm (`npx -y <pkg>` — no Windows o Orca wrapa `npx`/`npm`/`pnpm`/`yarn`
-em `cmd /c` automaticamente).
+"MCP server failed" e o agente reporta não ter a tool). Solução adotada: o
+manifest usa `npx -y github:jjgouveia/agent-context-bridge` — o pacote declara
+`bin` em `package.json` e o npx executa direto do GitHub, sem publicar no npm
+(no Windows o Orca wrapa `npx`/`npm`/`pnpm`/`yarn` em `cmd /c` automaticamente).
+Verificado e2e: sessão lançada pelo Orca conectou o server via npx e a tool
+retornou o bootstrap real. Exige Node.js + npm no PATH da máquina host.
 
 **CLIs rodados à mão** (fora do `orca agent launch`, ex.: `agy` num terminal):
 o Orca não escreve o server nos configs globais dos harnesses — ele injeta só
