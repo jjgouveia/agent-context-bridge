@@ -4,12 +4,166 @@
 
 # Agent Context Bridge
 
+**English** | [Português (Brasil)](#português-brasil)
+
+A bridge between coding agents (Claude Code, Codex, OpenCode, Devin, Cursor,
+Windsurf, Antigravity…) and ADEs (like Orca): **one canonical source of context**
+— bootstrap, napkins, rules — delivered to every agent through each harness's
+native mechanism.
+
+## How it works
+
+You edit a single file (`~/.agents/agent-bootstrap.md`, with the bundled
+`src/context/bootstrap.md` as fallback). The plugin delivers that content
+through **four complementary mechanisms**, covering every path an agent can be
+born through:
+
+```
+~/.agents/agent-bootstrap.md          ← canonical source (edit only here)
+        │
+        ├─ 1. Native bindings (sync)       → auto-loaded rules, SessionStart
+        │                                     hooks, instructions and MCP configs
+        │                                     for each harness (~/.cursor, ~/.claude,
+        │                                     ~/.codex, ~/.gemini, opencode.json…)
+        │
+        ├─ 2. Orca hooks                   → agent.prompt.before: bootstrap
+        │                                     envelope at the top of the prompt
+        │                                   → agent.launch.before: short pointer
+        │                                     in the CLI's --prompt + env
+        │                                     AGENT_CONTEXT_BOOTSTRAP=<path>
+        │                                   → terminal.send: fallback for launch
+        │                                     prompts delivered over the PTY
+        │
+        ├─ 3. MCP server (src/mcp-server.mjs) → read_agent_context tool +
+        │                                        context://canonical resource;
+        │                                        delivered by Orca to every
+        │                                        session it launches (terminal
+        │                                        AND structured chat) and
+        │                                        registered in global configs
+        │                                        for manually-run CLIs
+        │
+        └─ 4. Workspace (opt-in)           → .agents/agent-context.md written into
+                                             new worktrees/folders, pointing at
+                                             the canonical bootstrap
+```
+
+### Why four, not one
+
+Each mechanism covers a path the others can't reach:
+
+| How the agent is born | How the context arrives |
+|---|---|
+| `orca agent launch` (terminal) | MCP in the session + pointer in `--prompt` + env var |
+| `orca agent launch` (structured chat) | MCP in the session (no hook exists in that pipeline) |
+| Dispatch / issue→prompt / `orca terminal send` | Prompt envelope via `agent.prompt.before` |
+| Manually-run CLI (`agy`, `opencode`, `claude`…) | MCP registered in the harness's global config |
+| Any session, any harness | File bindings (the agent reads the bootstrap itself) |
+
+Rules the plugin follows:
+
+- **Never wraps text a human typed** — hooks only see prompts submitted by
+  Orca, and `terminal.send` only touches freshly-launched terminals.
+- **Idempotent** — sync only repairs what's missing; re-running never
+  duplicates anything.
+- **No network dependencies** — the MCP server is pure stdio JSON-RPC,
+  zero dependencies.
+- **WSL/SSH** — env injection and file writes are skipped when the path isn't
+  local (a Windows path would be garbage in a remote runtime).
+
+### The MCP server
+
+`src/mcp-server.mjs` exposes, re-reading the canonical bootstrap on every call:
+
+- **Tool `read_agent_context`** — the agent calls it and receives the full
+  markdown (instructed to call once at session start).
+- **Resource `context://canonical`** — the same content as an MCP resource.
+
+In Orca, the manifest declares `contributes.mcpServers` and the host delivers
+the server to every launched session. The sync writes the same server
+(self-located path via `import.meta.url`) into the `mcpServers` of global
+configs — so even a manually-run `agy` or `opencode` gets the tool.
+
+## Install (Orca)
+
+```bash
+orca plugin install jjgouveia/agent-context-bridge --json
+```
+
+Requires approval (`trusted-worker`): it intercepts agent prompts/launches and
+runs binding sync on your machine. Review `orca plugin inspect` output first.
+
+## Install (no Orca)
+
+```bash
+python cli/sync-agent-context.py        # writes all bindings
+```
+
+Then edit `~/.agents/agent-bootstrap.md` — it's the deployed canonical file.
+
+## UI
+
+- **Status bar `ACB N/M`** — N live bindings out of M; hover lists each binding
+  with its status (✓/–/!); click re-runs the sync.
+- **"Context Bridge" panel** (right sidebar) — full detail: each binding's
+  path, context source and size, injection mode, terminals already injected.
+  Updates live on every injection.
+- **Commands** — `Agent Context Bridge: Sync bindings` and `Show status` in the
+  command palette.
+
+## Settings (Settings → Plugins → Agent Context Bridge)
+
+| Key | Default | What it does |
+|---|---|---|
+| `injectPrompts` | `first-per-terminal` | when to inject: first prompt per terminal, launches only, every automated prompt, or never |
+| `writeWorkspaceFile` | `false` | writes `.agents/agent-context.md` into new worktree/folder workspaces |
+| `contextPath` | _(empty)_ | absolute path to your bootstrap; empty = `~/.agents/agent-bootstrap.md` → bundled fallback |
+
+## What does NOT go through a hook
+
+- Prompts **a person types** (chat or terminal) — hooks only see prompts
+  submitted by Orca (launch, dispatch, issue→prompt, `orca terminal send`).
+- Launches on WSL/SSH/`runtime:` — env injection and file writes are skipped
+  when the path isn't local.
+
+## Bindings (what `sync` writes)
+
+| Harness | Mechanism | Target |
+|---|---|---|
+| Cursor + Devin | global rules + MCP | `~/.cursor/rules/agent-bootstrap.mdc`, `~/.cursor/mcp.json` |
+| Windsurf | global rules + MCP | `~/.codeium/windsurf/memories/global_rules.md`, `~/…/mcp_config.json` |
+| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` |
+| Codex | `SessionStart` hook + `AGENTS.md` | `~/.codex/hooks.json` |
+| OpenCode | `instructions` + `AGENTS.md` + MCP | `~/.config/opencode/opencode.json` |
+| Antigravity/Gemini | global instructions + MCP | `~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json` |
+
+Every MCP binding points at the bundled `src/mcp-server.mjs` (self-located
+path via `import.meta.url`) — serving `read_agent_context` +
+`context://canonical` to any manually-run harness, no Orca required.
+
+## Development
+
+```bash
+orca plugin dev watch . --json   # hot-reload + logs
+orca plugin test . --json        # worker tests (hooks)
+orca plugin validate . --json    # manifest check
+npx tsc -p .                     # typecheck
+```
+
+## Publish
+
+Bump `version` in `orca-plugin.json`, commit, `git tag v<x.y.z>`, push, and
+keep the `orca-plugin` topic on the repo.
+
+---
+
+## Português (Brasil)
+
 Ponte entre agentes de coding (Claude Code, Codex, OpenCode, Devin, Cursor,
 Windsurf, Antigravity…) e ADEs (como o Orca): **uma fonte canônica de contexto**
 — bootstrap, napkins, regras — entregue a qualquer agente pelo mecanismo nativo
 de cada harness.
 
-## Como funciona
+### Como funciona
 
 Você edita um arquivo só (`~/.agents/agent-bootstrap.md`, ou o bundled
 `src/context/bootstrap.md` como fallback). O plugin entrega esse conteúdo por
@@ -44,7 +198,7 @@ agente pode nascer:
                                              bootstrap canônico
 ```
 
-### Por que quatro, e não um
+#### Por que quatro, e não um
 
 Cada mecanismo cobre um caminho que os outros não alcançam:
 
@@ -65,7 +219,7 @@ Regras que o plugin segue:
 - **WSL/SSH** — injeção de env e escrita de arquivo são puladas quando o path
   não é local (um path Windows seria lixo num runtime remoto).
 
-### O MCP server
+#### O MCP server
 
 `src/mcp-server.mjs` expõe, lendo o bootstrap canônico a cada chamada:
 
@@ -78,24 +232,24 @@ a todas as sessões lançadas. O sync escreve o mesmo server (path auto-localiza
 via `import.meta.url`) nos `mcpServers` dos configs globais — então até um `agy`
 ou `opencode` rodado manualmente ganha a tool.
 
-## Install (Orca)
+### Instalação (Orca)
 
 ```bash
 orca plugin install jjgouveia/agent-context-bridge --json
 ```
 
-Requires approval (`trusted-worker`): it intercepts agent prompts/launches and
-runs binding sync on your machine. Review `orca plugin inspect` output first.
+Exige aprovação (`trusted-worker`): intercepta prompts/launches de agentes e
+roda o sync de bindings na sua máquina. Confira `orca plugin inspect` antes.
 
-## Install (no Orca)
+### Instalação (sem Orca)
 
 ```bash
 python cli/sync-agent-context.py        # grava todos os bindings
 ```
 
-Then edit `~/.agents/agent-bootstrap.md` — it's the deployed canonical file.
+Depois edite `~/.agents/agent-bootstrap.md` — é o arquivo canônico publicado.
 
-## UI
+### UI
 
 - **Status bar `ACB N/M`** — N bindings vivos de M totais; hover lista cada
   binding com status (✓/–/!); clique re-roda o sync.
@@ -105,7 +259,7 @@ Then edit `~/.agents/agent-bootstrap.md` — it's the deployed canonical file.
 - **Comandos** — `Agent Context Bridge: Sync bindings` e `Show status` na
   command palette.
 
-## Settings (Settings → Plugins → Agent Context Bridge)
+### Settings (Settings → Plugins → Agent Context Bridge)
 
 | Key | Default | O que faz |
 |---|---|---|
@@ -113,14 +267,14 @@ Then edit `~/.agents/agent-bootstrap.md` — it's the deployed canonical file.
 | `writeWorkspaceFile` | `false` | escreve `.agents/agent-context.md` em worktree/folder workspace novo |
 | `contextPath` | _(vazio)_ | path absoluto pro bootstrap; vazio = `~/.agents/agent-bootstrap.md` → fallback bundled |
 
-## O que NÃO passa pelo hook
+### O que NÃO passa pelo hook
 
 - Prompts que **uma pessoa digita** (chat ou terminal) — o hook só vê prompts
   submetidos pelo Orca (launch, dispatch, issue→prompt, `orca terminal send`).
 - Launches em WSL/SSH/`runtime:` — injeção de env e escrita de arquivo são
   puladas quando o path não é local.
 
-## Bindings (o que `sync` escreve)
+### Bindings (o que `sync` escreve)
 
 | Harness | Mecanismo | Alvo |
 |---|---|---|
@@ -135,7 +289,7 @@ Todos os bindings MCP apontam para o `src/mcp-server.mjs` bundled (path
 auto-localizado via `import.meta.url`) — serve `read_agent_context` +
 `context://canonical` a qualquer harness que rode à mão, sem passar pelo Orca.
 
-## Desenvolvimento
+### Desenvolvimento
 
 ```bash
 orca plugin dev watch . --json   # hot-reload + logs
@@ -144,11 +298,11 @@ orca plugin validate . --json    # manifest check
 npx tsc -p .                     # typecheck
 ```
 
-## Publicar
+### Publicar
 
 Bump `version` em `orca-plugin.json`, commit, `git tag v<x.y.z>`, push, e o
 tópico `orca-plugin` no repo.
 
-## License
+## License / Licença
 
 MIT
