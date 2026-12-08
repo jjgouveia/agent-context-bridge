@@ -61,6 +61,8 @@ rl.on('line', (line) => {
         })
       }
       return send(id, undefined, { code: -32002, message: `resource not found: ${params?.uri}` })
+    case 'resources/templates/list':
+      return send(id, { resourceTemplates: [] })
     case 'tools/list':
       return send(id, {
         tools: [

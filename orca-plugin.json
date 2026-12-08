@@ -107,7 +107,7 @@
         "name": "agent-context-bridge",
         "command": "node",
         "args": [
-          "src/mcp-server.mjs"
+          "C:\\Users\\gouvi\\Documents\\Desenvolvimento\\agent-context-bridge\\src\\mcp-server.mjs"
         ]
       }
     ]

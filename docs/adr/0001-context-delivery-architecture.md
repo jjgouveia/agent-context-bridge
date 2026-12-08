@@ -1,6 +1,6 @@
 # ADR 0001 — Arquitetura de entrega de contexto a agentes
 
-Status: **aceito** (v0.1.0, com evolução planejada em `contributes.mcpServers`)
+Status: **aceito** (v0.1.0; `contributes.mcpServers` implementado e provado e2e)
 Data: 2025 (dev em andamento)
 
 ## Contexto
@@ -66,17 +66,25 @@ do prompt, sem depender do agente obedecer um ponteiro.
 - **`engines.orca` gate por contribuição**: `contributes.mcpServers` exige
   `>=1.4.276`.
 
-## O buraco restante: structured chat
+## O buraco de structured chat — FECHADO via `contributes.mcpServers`
 
 Sessões `kind: "structured"` (surface=chat) não rodam CLI de agente em terminal
 → `agent.launch.before`/`agent.prompt.before`/`terminal.send` não disparam.
-Hoje a cobertura é exclusivamente Camada 1+3 (bindings + AGENTS.md).
+A resposta é a **Camada 4**: o plugin declara um MCP server (`src/mcp-server.mjs`,
+stdio JSON-RPC sem deps) que expõe `read_agent_context` e `context://canonical`.
+O Orca registra o server no registry (`mcp-servers/.orca/bot-tools.json`,
+`pluginKey` linkado) e entrega a **todos** os agentes que lança — terminal e
+structured, verificado ao vivo: a sessão structured chamou a tool e recebeu o
+bootstrap real.
 
-**Caminho v2 verificado**: `contributes.mcpServers` existe no schema do manifest
-(campos `name`, `command`, `args`; exige `engines.orca >= 1.4.276`; host atual
-1.4.295 ✓). Um MCP server do plugin pode expor o contexto como
-resources/tools — chega a structured agents **se** o Orca anexar servidores MCP
-de plugin a sessões structured (a verificar na implementação da v2).
+Schema verificado no código do Orca: `{name, url | command, args?, env?}`,
+**sem `cwd` e sem placeholder `${pluginDir}`** — `command`/`args` vão verbatim.
+O agente spawna o command com **cwd = workspace**, então path relativo em `args`
+morre com `Cannot find module` (o spawn falha silencioso na UI: só aparece
+"MCP server failed" e o agente reporta não ter a tool). No dev-load usamos
+path absoluto; pra publicação o caminho portátil é empacotar o server como
+pacote npm (`npx -y <pkg>` — no Windows o Orca wrapa `npx`/`npm`/`pnpm`/`yarn`
+em `cmd /c` automaticamente).
 
 Alternativas avaliadas e descartadas:
 - Reescrever prompt arg com envelope multilinha — newline dentro de aspa quebra
