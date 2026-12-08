@@ -88,6 +88,15 @@ manifest usa `npx -y github:jjgouveia/agent-context-bridge` — o pacote declara
 Verificado e2e: sessão lançada pelo Orca conectou o server via npx e a tool
 retornou o bootstrap real. Exige Node.js + npm no PATH da máquina host.
 
+Desde v0.3.1 (requisito do review do catálogo): a ref é **pinada em SHA de
+commit imutável** (`github:jjgouveia/agent-context-bridge#<sha>`), não no
+branch default — uma ref flutuante baixaria commits futuros não revisados
+depois da aprovação. O pin aponta pro commit da release anterior porque um
+commit não pode referenciar a si mesmo. Regra de manutenção: quando
+`src/mcp-server.mjs` mudar, o pin precisa ser atualizado pra um commit que
+contenha o server novo (release em dois passos se necessário); quando só o
+worker/painel mudam, o pin pode ficar onde está.
+
 **CLIs rodados à mão** (fora do `orca agent launch`, ex.: `agy` num terminal):
 o Orca não escreve o server nos configs globais dos harnesses — ele injeta só
 na config da sessão que lança. Cobertura: a Camada 1 também registra o server

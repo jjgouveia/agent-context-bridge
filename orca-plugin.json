@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-context-bridge",
   "name": "Agent Context Bridge",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Injects your canonical context (bootstrap, napkins, rules) into every agent Orca launches \u2014 any harness, one source of truth.",
   "engines": {
     "orca": ">=1.4.276"
@@ -112,7 +112,7 @@
         "command": "npx",
         "args": [
           "-y",
-          "github:jjgouveia/agent-context-bridge"
+          "github:jjgouveia/agent-context-bridge#cf661081b39f90bc679d2a56bd17aed86481b178"
         ]
       }
     ]
