@@ -5,23 +5,39 @@
   "version": "0.1.0",
   "description": "Injects your canonical context (bootstrap, napkins, rules) into every agent Orca launches — any harness, one source of truth.",
   "engines": {
-    "orca": ">=1.4.248"
+    "orca": ">=1.4.276"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
   "main": "src/worker.ts",
   "capabilities": [
-    { "kind": "storage:own" },
-    { "kind": "settings:own" },
-    { "kind": "workspace:read" },
-    { "kind": "notifications:show" }
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "notifications:show"
+    }
   ],
   "contributes": {
     "hooks": [
-      { "event": "agent.prompt.before" },
-      { "event": "terminal.send" },
-      { "event": "agent.launch.before" },
-      { "event": "workspace.create.after" }
+      {
+        "event": "agent.prompt.before"
+      },
+      {
+        "event": "terminal.send"
+      },
+      {
+        "event": "agent.launch.before"
+      },
+      {
+        "event": "workspace.create.after"
+      }
     ],
     "commands": [
       {
@@ -57,8 +73,18 @@
         "title": "Inject context into agent prompts",
         "description": "When Orca submits a prompt to an agent (launch, dispatch, issue): inject the canonical context.",
         "type": "string",
-        "enum": ["first-per-terminal", "launch-only", "all", "off"],
-        "enumLabels": ["First prompt per terminal", "Launch prompts only", "Every Orca prompt", "Off"],
+        "enum": [
+          "first-per-terminal",
+          "launch-only",
+          "all",
+          "off"
+        ],
+        "enumLabels": [
+          "First prompt per terminal",
+          "Launch prompts only",
+          "Every Orca prompt",
+          "Off"
+        ],
         "default": "first-per-terminal"
       },
       {
@@ -74,6 +100,15 @@
         "description": "Absolute path to your bootstrap markdown. Empty = ~/.agents/agent-bootstrap.md, falling back to the bundled default.",
         "type": "string",
         "default": ""
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "agent-context-bridge",
+        "command": "node",
+        "args": [
+          "src/mcp-server.mjs"
+        ]
       }
     ]
   }
