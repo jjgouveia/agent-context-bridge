@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-context-bridge",
   "name": "Agent Context Bridge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Injects your canonical context (bootstrap, napkins, rules) into every agent Orca launches — any harness, one source of truth.",
   "engines": {
     "orca": ">=1.4.276"
@@ -112,5 +112,11 @@
         ]
       }
     ]
+  },
+  "publisher": "jjgouveia",
+  "license": "AGPL-3.0-only",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Agent Context Bridge logo: a glowing document node at the top with cyan bridge lines fanning out to five small agent nodes, on a dark background"
   }
 }
