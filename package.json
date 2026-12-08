@@ -2,7 +2,7 @@
   "name": "agent-context-bridge",
   "version": "0.1.0",
   "description": "One canonical context file for every coding agent — Orca plugin + cross-harness binding sync",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "AGPL-3.0-only",
   "bin": {
     "agent-context-bridge-mcp": "src/mcp-server.mjs"
   },

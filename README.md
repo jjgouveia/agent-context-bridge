@@ -514,22 +514,25 @@ tópico `orca-plugin` no repo.
 
 ## License / Licença
 
-**[PolyForm Internal Use 1.0.0](LICENSE)** — a plain-language license written
-for software. In short:
+**[GNU AGPL v3](LICENSE)** — OSI-approved strong copyleft. In short:
 
-- **Free for personal use** — use, copy, modify at will
-- **Free for internal use inside any company** — your team can run it at work
-- **Collaboration welcome** — forks, PRs and derivative works under the same terms
-- **No commercial exploitation** — you may not sell the software, charge for
-  access to it, or offer it as a paid product/hosted service
+- **Free for everyone, including commercial use** — use, copy, modify at will
+- **Copyleft** — any distributed derivative must be AGPL too, source included
+- **Network clause** — anyone offering a *modified version* as a network
+  service must publish its full source under AGPL
+- **Collaboration welcome** — forks and PRs under the same terms
 
-Honest note: because of the commercial-exploitation restriction, this is not
-"open source" by the OSI definition — it's source-available.
+Practical effect: no one can take this code closed-source or build a
+proprietary paid product on top of it — every improvement stays public. That
+is the strongest protection an OSI-approved license can give: commercial use
+can't be forbidden (OSI definition), but proprietary exploitation is
+structurally unattractive.
 
 ---
 
-Em resumo: uso pessoal e uso interno em qualquer empresa são livres; fork,
-PRs e modificações são bem-vindos sob os mesmos termos. O que é proibido:
-vender o software, cobrar pelo acesso ou oferecê-lo como serviço pago. Por
-causa dessa restrição, não é "open source" pela definição da OSI — é
-source-available.
+Em resumo: uso livre pra qualquer um, inclusive comercial; forks, PRs e
+modificações são bem-vindos sob os mesmos termos. Copyleft forte com cláusula
+de rede: qualquer derivado distribuído ou servido pela rede tem que ser AGPL
+com fonte aberta — ou seja, ninguém fecha o código nem constrói produto
+proprietário em cima. É a proteção mais forte que uma licença OSI-approved
+consegue dar.
