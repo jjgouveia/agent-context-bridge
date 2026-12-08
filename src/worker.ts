@@ -150,6 +150,16 @@ export default function activate(orca: Orca): void {
     return n.split('/').pop() ?? p
   }
 
+  function mcpLabelOf(p: string): string {
+    const n = p.replace(/\\/g, '/')
+    if (n.endsWith('opencode.json')) return 'opencode mcp'
+    if (n.includes('.cursor')) return 'cursor mcp'
+    if (n.includes('windsurf')) return 'windsurf mcp'
+    if (n.includes('.gemini')) return 'gemini mcp'
+    if (n.endsWith('.claude.json')) return 'claude mcp'
+    return `mcp (${n.split('/').pop() ?? p})`
+  }
+
   // --- agent.prompt.before: inject the context into Orca-submitted prompts ---
   orca.hooks.on('agent.prompt.before', async (event, next) => {
     await ready
@@ -274,10 +284,11 @@ export default function activate(orca: Orca): void {
       total: results.length,
       bindings: results.map((r) => {
         const b: AcbState['bindings'][number] = {
-          label: labelOf(r.binding),
+          label: r.mechanism === 'mcp' ? mcpLabelOf(r.binding) : labelOf(r.binding),
           path: r.binding.startsWith(homePrefix) ? '~/' + r.binding.slice(homePrefix.length) : r.binding,
           status: r.status
         }
+        if (r.mechanism !== undefined) b.mechanism = r.mechanism
         if (r.detail !== undefined) b.detail = r.detail
         return b
       }),

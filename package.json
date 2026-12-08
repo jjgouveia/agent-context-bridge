@@ -1,6 +1,6 @@
 {
   "name": "agent-context-bridge",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "One canonical context file for every coding agent — Orca plugin + cross-harness binding sync",
   "license": "AGPL-3.0-only",
   "bin": {

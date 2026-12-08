@@ -73,7 +73,7 @@ export default function Panel() {
       <List label="Bindings">
         {s?.bindings.map((b) => (
           <ListItem
-            key={b.path}
+            key={`${b.path}#${b.mechanism ?? "file"}`}
             title={b.label}
             description={`${b.path}${b.detail ? `\n${b.detail}` : ''}`}
             icon={bindingIcon(b)}

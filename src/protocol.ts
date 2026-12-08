@@ -4,6 +4,7 @@ export interface AcbBinding {
   path: string
   status: string
   detail?: string
+  mechanism?: string
 }
 
 export interface AcbState {

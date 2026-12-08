@@ -11,6 +11,7 @@ export interface BindingResult {
   binding: string
   status: 'OK' | 'FIXED' | 'CREATED' | 'SKIPPED' | 'ERROR'
   detail?: string
+  mechanism?: 'file' | 'json' | 'mcp'
 }
 
 const HOME = homedir()
@@ -89,12 +90,12 @@ function ensureMcpBinding(
     const data = readJson(target)
     if (!data) {
       if (!createIfMissing) {
-        results.push({ binding: target, status: 'SKIPPED', detail: 'arquivo não existe' })
+        results.push({ binding: target, status: 'SKIPPED', mechanism: 'mcp', detail: 'arquivo não existe' })
         return
       }
       mkdirSync(dirname(target), { recursive: true })
       writeJson(target, { [key]: { [MCP_NAME]: make() } })
-      results.push({ binding: target, status: 'CREATED' })
+      results.push({ binding: target, status: 'CREATED', mechanism: 'mcp' })
       return
     }
     const map = (data[key] ??= {}) as Record<string, unknown>
@@ -103,16 +104,16 @@ function ensureMcpBinding(
     if (current === undefined) {
       map[MCP_NAME] = wanted
       writeJson(target, data)
-      results.push({ binding: target, status: 'FIXED', detail: 'MCP server registrado' })
+      results.push({ binding: target, status: 'FIXED', detail: 'MCP server registrado', mechanism: 'mcp' })
     } else if (JSON.stringify(current) !== JSON.stringify(wanted)) {
       map[MCP_NAME] = wanted
       writeJson(target, data)
-      results.push({ binding: target, status: 'FIXED', detail: 'MCP server repointed' })
+      results.push({ binding: target, status: 'FIXED', detail: 'MCP server repointed', mechanism: 'mcp' })
     } else {
-      results.push({ binding: target, status: 'OK' })
+      results.push({ binding: target, status: 'OK', mechanism: 'mcp' })
     }
   } catch (e) {
-    results.push({ binding: target, status: 'ERROR', detail: String(e) })
+    results.push({ binding: target, status: 'ERROR', detail: String(e), mechanism: 'mcp' })
   }
 }
 
