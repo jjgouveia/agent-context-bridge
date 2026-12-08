@@ -82,12 +82,18 @@ export default function activate(orca: Orca): void {
     const results = syncBindings()
     const ok = results.filter((r) => r.status === 'OK' || r.status === 'FIXED' || r.status === 'CREATED')
     const tone = ok.length === results.length ? 'success' : 'warning'
+    const homePrefix = (process.env.USERPROFILE ?? process.env.HOME ?? '') + '\\'
+    const lines = results.map((r) => {
+      const short = r.binding.startsWith(homePrefix) ? '~/' + r.binding.slice(homePrefix.length) : r.binding
+      const icon = r.status === 'OK' ? '✓' : r.status === 'SKIPPED' ? '–' : '!'
+      return `${icon} ${short}${r.detail ? ` — ${r.detail}` : ''}`
+    })
     void orca.host
       .call('statusBar.update', {
         id: 'acb-status',
-        text: `ctx ${ok.length}/${results.length}`,
+        text: `ACB ${ok.length}/${results.length}`,
         tone,
-        tooltip: `Agent Context Bridge: ${ok.length}/${results.length} bindings`
+        tooltip: `Agent Context Bridge — ${ok.length}/${results.length} bindings\n\n${lines.join('\n')}`
       })
       .catch(() => {})
   }

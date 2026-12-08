@@ -35,7 +35,7 @@
     "statusBarItems": [
       {
         "id": "acb-status",
-        "text": "ctx",
+        "text": "ACB",
         "icon": "link",
         "tooltip": "Agent Context Bridge — press to sync bindings",
         "command": "agent-context-bridge.sync"
