@@ -47,6 +47,86 @@ convenções e guardrails que todo agente deve seguir — independente de harnes
 - (escreva aqui as suas)
 """
 
+# --- Seed híbrido: colhe o que já existe na máquina antes de cair no template -
+# Copia fragmentos pequenos presos em arquivos de harness (quebra o ciclo de
+# ponteiros); documentos vivos (RTK, skills, napkins) continuam apontados.
+
+import re
+from datetime import date
+
+SELF_REFERENCE = re.compile(r"agent-bootstrap|agent-context-bridge", re.I)
+
+
+def strip_noise(text: str) -> str:
+    text = re.sub(r"^---\r?\n.*?\r?\n---\r?\n", "", text, flags=re.S)
+    lines = [ln for ln in text.splitlines() if not SELF_REFERENCE.search(ln)]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def harvest_sources() -> list:
+    out = []
+    singles = [
+        ("~/.claude/CLAUDE.md", HOME / ".claude" / "CLAUDE.md"),
+        ("~/.codex/AGENTS.md", HOME / ".codex" / "AGENTS.md"),
+        ("~/.config/opencode/AGENTS.md", HOME / ".config" / "opencode" / "AGENTS.md"),
+        ("~/.gemini/GEMINI.md", HOME / ".gemini" / "GEMINI.md"),
+        ("~/.codeium/windsurf/memories/global_rules.md",
+         HOME / ".codeium" / "windsurf" / "memories" / "global_rules.md"),
+    ]
+    for label, path in singles:
+        try:
+            if path.exists():
+                out.append((label, path.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    rules_dir = HOME / ".cursor" / "rules"
+    try:
+        for f in sorted(rules_dir.glob("*.mdc")):
+            out.append((f"~/.cursor/rules/{f.name}", f.read_text(encoding="utf-8")))
+    except Exception:
+        pass
+    return out
+
+
+def compose_bootstrap(sources) -> str:
+    seen = set()
+    sections = []
+    for label, content in sources:
+        cleaned = strip_noise(content)
+        if len(cleaned) < 20:
+            continue
+        key = re.sub(r"\s+", " ", cleaned).strip().lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        sections.append(f"## Migrado de {label}\n\n{cleaned}")
+    if not sections:
+        return ""
+    today = date.today().isoformat()
+    parts = [
+        "# agent-bootstrap.md — contexto global compartilhado",
+        "",
+        f"> Rascunho gerado automaticamente em {today} a partir das instruções que",
+        "> já existiam nesta máquina. **Revise**: apague o que não se aplica mais,",
+        "> funda duplicatas e ordene por importância. As seções abaixo mantêm a",
+        "> proveniência de cada trecho.",
+        "",
+    ]
+    for s in sections:
+        parts += [s, ""]
+    parts += [
+        "---",
+        "",
+        "## Instruções de manutenção",
+        "",
+        "Este arquivo é a fonte única de contexto cross-agent. Edite só ele; cada",
+        "harness chega aqui pelo seu binding nativo. Não duplique o conteúdo nos",
+        "arquivos originais — agora eles carregam apenas um ponteiro para cá.",
+        "",
+    ]
+    return "\n".join(parts)
+
+
 results = []
 
 
@@ -64,8 +144,11 @@ if BOOTSTRAP.exists():
     report(str(BOOTSTRAP), "OK")
 else:
     BOOTSTRAP.parent.mkdir(parents=True, exist_ok=True)
-    BOOTSTRAP.write_text(BOOTSTRAP_SEED, encoding="utf-8")
-    report(str(BOOTSTRAP), "CREATED", "bootstrap inicial semeado — edite com suas regras")
+    harvested = compose_bootstrap(harvest_sources())
+    BOOTSTRAP.write_text(harvested or BOOTSTRAP_SEED, encoding="utf-8")
+    detail = ("bootstrap gerado colhendo instruções existentes — revise o rascunho"
+              if harvested else "bootstrap inicial semeado do template — edite com suas regras")
+    report(str(BOOTSTRAP), "CREATED", detail)
 
 
 # --- 1. Bindings de arquivo simples: garantir que contenham o ponteiro --------

@@ -5,6 +5,7 @@ import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, cop
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { composeBootstrap, harvestSources } from './seed'
 
 export interface BindingResult {
   binding: string
@@ -121,14 +122,25 @@ const mcpEntryOpencode = () => ({ type: 'local', command: ['node', MCP_SERVER], 
 export function syncBindings(): BindingResult[] {
   const results: BindingResult[] = []
 
-  // The canonical bootstrap itself — seed it from the bundled template on
-  // first run so "edit ~/.agents/agent-bootstrap.md" is never a dead end.
+  // The canonical bootstrap itself — seed it on first run so "edit
+  // ~/.agents/agent-bootstrap.md" is never a dead end. Harvests the harness
+  // instruction files that already exist on this machine (MUST run before
+  // the bindings below write pointers into those same files); falls back to
+  // the bundled template when there's nothing real to migrate.
   if (!existsSync(CANONICAL)) {
     try {
-      const seed = fileURLToPath(new URL('./context/bootstrap.md', import.meta.url))
+      const harvested = composeBootstrap(
+        harvestSources(HOME),
+        new Date().toISOString().slice(0, 10)
+      )
+      const content = harvested || readFileSync(fileURLToPath(new URL('./context/bootstrap.md', import.meta.url)), 'utf-8')
       mkdirSync(dirname(CANONICAL), { recursive: true })
-      writeFileSync(CANONICAL, readFileSync(seed, 'utf-8'), 'utf-8')
-      results.push({ binding: CANONICAL, status: 'CREATED', detail: 'bootstrap inicial semeado do template bundled' })
+      writeFileSync(CANONICAL, content, 'utf-8')
+      results.push({
+        binding: CANONICAL,
+        status: 'CREATED',
+        detail: harvested ? 'bootstrap gerado colhendo instruções existentes — revise o rascunho' : 'bootstrap inicial semeado do template bundled'
+      })
     } catch (e) {
       results.push({ binding: CANONICAL, status: 'ERROR', detail: String(e) })
     }

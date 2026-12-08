@@ -95,9 +95,15 @@ Requires Orca ≥ 1.4.276 (`contributes.mcpServers`) and Node.js + npm on PATH �
 the MCP server ships as `npx -y github:jjgouveia/agent-context-bridge`, which
 downloads the package from this repo on first spawn (cached afterwards).
 
-On first sync the plugin seeds `~/.agents/agent-bootstrap.md` from the bundled
-template if the file doesn't exist — edit it with your real rules afterwards;
-sync never overwrites an existing bootstrap.
+On first sync the plugin seeds `~/.agents/agent-bootstrap.md` if the file
+doesn't exist — and it doesn't start blank: it **harvests the instruction
+files already on your machine** (CLAUDE.md, GEMINI.md, cursor rules, AGENTS.md
+copies), dedupes them, strips self-referential pointers, and composes a
+review-ready draft with provenance sections. Small fragments are migrated by
+copy (breaking the circularity, since those same files become pointers);
+living documents (RTK, skills, repo napkins) stay pointed-to, never copied.
+If nothing exists yet, a minimal template is used instead. Sync never
+overwrites an existing bootstrap.
 
 **Verify it works:** launch any agent (terminal or chat) and ask *"do you have
 a tool called `read_agent_context`?"* — or make it call the tool and check the
@@ -262,9 +268,15 @@ Requer Orca ≥ 1.4.276 (`contributes.mcpServers`) e Node.js + npm no PATH — o
 MCP server é distribuído como `npx -y github:jjgouveia/agent-context-bridge`,
 que baixa o pacote deste repo no primeiro spawn (cacheado depois).
 
-No primeiro sync o plugin semeia `~/.agents/agent-bootstrap.md` a partir do
-template bundled se o arquivo não existir — edite-o com as suas regras reais
-depois; o sync nunca sobrescreve um bootstrap existente.
+No primeiro sync o plugin semeia `~/.agents/agent-bootstrap.md` se o arquivo
+não existir — e não começa em branco: ele **colhe os arquivos de instrução que
+já existem na sua máquina** (CLAUDE.md, GEMINI.md, rules do Cursor, cópias de
+AGENTS.md), deduplica, remove ponteiros auto-referentes e compõe um rascunho
+pronto pra revisão com seções de proveniência. Fragmentos pequenos são
+migrados por cópia (quebrando a circularidade, já que esses mesmos arquivos
+viram ponteiros); documentos vivos (RTK, skills, napkins de repo) continuam
+apontados, nunca copiados. Se não existir nada ainda, usa-se um template
+mínimo. O sync nunca sobrescreve um bootstrap existente.
 
 **Verificação:** lance qualquer agente (terminal ou chat) e pergunte *"você
 tem uma tool chamada `read_agent_context`?"* — ou mande chamar a tool e confira
