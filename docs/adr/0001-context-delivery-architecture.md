@@ -44,7 +44,7 @@ do prompt, sem depender do agente obedecer um ponteiro.
 | Entrega do prompt | Caminho no Orca | Interceptação |
 |---|---|---|
 | `terminal send`, dispatch, issue→prompt | submit pipeline | `agent.prompt.before` (envelope multilinha) |
-| Launch `--prompt` em surface=terminal | embutido no `event.command` como arg (`opencode2 --prompt "..."`) | rewrite do command em `agent.launch.before`, envelope **achatado em 1 linha** (newline quebraria a aspa) |
+| Launch `--prompt` em surface=terminal | embutido no `event.command` como arg (`opencode2 --prompt "..."`) | rewrite do command em `agent.launch.before` com **ponteiro curto** (envelope completo é inviável na aspa: newline quebra o comando e metacaracteres do markdown — backticks, `$` — são especiais pro shell; verificado ao vivo: envelope de 3KB fez o CLI cuspir USAGE). O agente lê o canônico — prova e2e: `1 read` + respondeu o path |
 | Launch prompt via PTY cru (agente ainda não reconhecido) | `terminal.send` inputKind "launch" | correlação launch→send via `pendingLaunch` |
 | Sessão structured/chat | pipeline próprio, fora de terminal | **nenhum hook existe** (API ≤1.9) |
 | Prompt digitado pela pessoa | nunca hookado (design do Orca) | só Camada 1 |

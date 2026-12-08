@@ -35,20 +35,23 @@ function isLocalPath(p: string | undefined | null): p is string {
 
 // Launch prompts ride inside the CLI command as a quoted arg (e.g.
 // `opencode2 --prompt "..."), bypassing every prompt hook. Rewriting the arg
-// is the only interception point — the envelope is flattened to one line
-// because a raw newline inside a quoted command arg would split the command.
+// is the only interception point. The full envelope can't go inside quotes —
+// raw newlines split the command and markdown metacharacters (backticks, $)
+// are shell-special inside double quotes — so the arg carries a short pointer
+// that makes the agent read the canonical file itself (it exists locally and
+// is also exported as AGENT_CONTEXT_BOOTSTRAP).
 const PROMPT_ARG = /(--prompt|--message)\s+("([^"]*)"|'([^']*)')/
 
-function wrapCommandPrompt(command: string, context: string): string | null {
+function wrapCommandPrompt(command: string): string | null {
   const m = PROMPT_ARG.exec(command)
   if (!m) return null
   const inner = m[3] ?? m[4]
   if (!inner || inner.includes(MARKER) || inner.includes('agent-bootstrap.md')) return null
-  const flat = context.replace(/\s+/g, ' ').trim()
   const quote = m[2].startsWith('"') ? '"' : "'"
+  const pointer = `${MARKER} Antes de qualquer coisa, leia o arquivo canonico de contexto em ${CANONICAL} e siga suas regras. </agent-context-bridge>`
   return (
     command.slice(0, m.index) +
-    `${m[1]} ${quote}${MARKER} ${flat} </agent-context-bridge> ${inner}${quote}` +
+    `${m[1]} ${quote}${pointer} ${inner}${quote}` +
     command.slice(m.index + m[0].length)
   )
 }
@@ -195,7 +198,7 @@ export default function activate(orca: Orca): void {
         return undefined
       }
       if (!isLocalPath(ws.path)) return undefined
-      const wrappedCmd = wrapCommandPrompt(event.command, readContext())
+      const wrappedCmd = wrapCommandPrompt(event.command)
       orca.log(
         `launch env: AGENT_CONTEXT_BOOTSTRAP -> ${event.agent} (${event.terminalId ?? 'no-terminal'})` +
           (wrappedCmd ? ' + prompt enveloped' : '')
