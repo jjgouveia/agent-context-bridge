@@ -514,4 +514,22 @@ tópico `orca-plugin` no repo.
 
 ## License / Licença
 
-MIT
+**[PolyForm Internal Use 1.0.0](LICENSE)** — a plain-language license written
+for software. In short:
+
+- **Free for personal use** — use, copy, modify at will
+- **Free for internal use inside any company** — your team can run it at work
+- **Collaboration welcome** — forks, PRs and derivative works under the same terms
+- **No commercial exploitation** — you may not sell the software, charge for
+  access to it, or offer it as a paid product/hosted service
+
+Honest note: because of the commercial-exploitation restriction, this is not
+"open source" by the OSI definition — it's source-available.
+
+---
+
+Em resumo: uso pessoal e uso interno em qualquer empresa são livres; fork,
+PRs e modificações são bem-vindos sob os mesmos termos. O que é proibido:
+vender o software, cobrar pelo acesso ou oferecê-lo como serviço pago. Por
+causa dessa restrição, não é "open source" pela definição da OSI — é
+source-available.
