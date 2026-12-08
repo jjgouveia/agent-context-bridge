@@ -1,0 +1,88 @@
+# ADR 0001 — Arquitetura de entrega de contexto a agentes
+
+Status: **aceito** (v0.1.0, com evolução planejada em `contributes.mcpServers`)
+Data: 2025 (dev em andamento)
+
+## Contexto
+
+Objetivo: um único arquivo canônico de contexto (`~/.agents/agent-bootstrap.md` —
+napkins, `.cursor/rules`, convenções globais) deve chegar a todo agente que o
+Orca lança, **independente do harness** (Claude, Codex, OpenCode, Devin, Cursor,
+Windsurf, Antigravity, Gemini).
+
+Descoberta inicial: o Orca não injeta contexto — cada harness lê seus próprios
+entrypoints. Mas `contributes.hooks` oferece interceptação upstream:
+`agent.prompt.before`, `agent.launch.before`, `terminal.send`,
+`workspace.create.after`.
+
+## Decisão
+
+Três camadas complementares, não uma:
+
+```
+agent-bootstrap.md (canônico, editável pelo usuário)
+  │
+  ├─ Camada 1 — bindings nativos por harness (sync-agent-context.py / src/sync.ts)
+  │    opencode.json instructions, codex/claude SessionStart hooks,
+  │    .cursor/rules/*.mdc, windsurf global_rules, CLAUDE/AGENTS/GEMINI.md
+  │
+  ├─ Camada 2 — plugin Orca (este repo): interceptação upstream
+  │    agent.prompt.before → envelopa prompts submetidos a agentes em terminal
+  │    agent.launch.before → env AGENT_CONTEXT_BOOTSTRAP + rewrite do command
+  │    terminal.send      → fallback correlacionado a launches
+  │    workspace.create.after → .agents/agent-context.md (opt-in)
+  │
+  └─ Camada 3 — backstop por repo: seção "Contexto para agentes" no AGENTS.md
+```
+
+Camada 1 cobre o que nenhum hook alcança (prompt digitado pela pessoa, chat
+structured). Camada 2 é a única que entrega o **conteúdo** do bootstrap dentro
+do prompt, sem depender do agente obedecer um ponteiro.
+
+## Seams encontrados (o que cada caminho de prompt faz de verdade)
+
+| Entrega do prompt | Caminho no Orca | Interceptação |
+|---|---|---|
+| `terminal send`, dispatch, issue→prompt | submit pipeline | `agent.prompt.before` (envelope multilinha) |
+| Launch `--prompt` em surface=terminal | embutido no `event.command` como arg (`opencode2 --prompt "..."`) | rewrite do command em `agent.launch.before`, envelope **achatado em 1 linha** (newline quebraria a aspa) |
+| Launch prompt via PTY cru (agente ainda não reconhecido) | `terminal.send` inputKind "launch" | correlação launch→send via `pendingLaunch` |
+| Sessão structured/chat | pipeline próprio, fora de terminal | **nenhum hook existe** (API ≤1.9) |
+| Prompt digitado pela pessoa | nunca hookado (design do Orca) | só Camada 1 |
+
+## Armadilhas documentadas (custaram debug)
+
+- **`statusBar.update` tooltip: máx 256 chars** — acima disso rejeita; erro
+  silencioso se engolido em `.catch`. Tooltip usa labels curtos.
+- **Transporte painel↔worker é JSON estrito**: `detail: undefined` em campo de
+  objeto → "answered with a non-JSON value". Omitir chaves em vez de enviar
+  `undefined`.
+- **`workspaceId` do evento é composto** `<id>::<path>`; `workspace.list` usa
+  outro formato de `id` — match por path normalizado.
+- **`plugin dev reload` nem sempre reinicia o worker**; `orca plugin restart`
+  força spawn fresco no próximo evento/hook/request.
+- **Consent de dev-load é frágil**: mudar contribuições (novo hook/painel)
+  pode exigir re-aprovação; `settings.get`/`storage.get` rejeitam com
+  "not enabled with current consent" — o worker assume defaults.
+- **`engines.orca` gate por contribuição**: `contributes.mcpServers` exige
+  `>=1.4.276`.
+
+## O buraco restante: structured chat
+
+Sessões `kind: "structured"` (surface=chat) não rodam CLI de agente em terminal
+→ `agent.launch.before`/`agent.prompt.before`/`terminal.send` não disparam.
+Hoje a cobertura é exclusivamente Camada 1+3 (bindings + AGENTS.md).
+
+**Caminho v2 verificado**: `contributes.mcpServers` existe no schema do manifest
+(campos `name`, `command`, `args`; exige `engines.orca >= 1.4.276`; host atual
+1.4.295 ✓). Um MCP server do plugin pode expor o contexto como
+resources/tools — chega a structured agents **se** o Orca anexar servidores MCP
+de plugin a sessões structured (a verificar na implementação da v2).
+
+Alternativas avaliadas e descartadas:
+- Reescrever prompt arg com envelope multilinha — newline dentro de aspa quebra
+  o comando (mantido o flattened).
+- Env var sozinha — nenhum harness lê `AGENT_CONTEXT_BOOTSTRAP` por si; é
+  complemento, não substituto.
+- `terminal.send` sem correlação — enveloparia texto de shells e orchestration
+  sends arbitrários. A correlação com `agent.launch.before` fecha o falso
+  positivo.
