@@ -164,6 +164,86 @@ Every MCP binding points at the bundled `src/mcp-server.mjs` (self-located
 path via `import.meta.url`) — serving `read_agent_context` +
 `context://canonical` to any manually-run harness, no Orca required.
 
+Before any write to a JSON config, sync saves a `.bak-agent-context-bridge`
+copy next to it. Text bindings are append-only (a pointer line) and never
+rewritten.
+
+## When an edit to the bootstrap reaches agents
+
+| Delivery | Picks up changes |
+|---|---|
+| MCP tool/resource | immediately — the server re-reads the file on every call |
+| File bindings (`AGENTS.md`, rules, `instructions`) | next session start |
+| SessionStart hooks | next session start |
+| Prompt envelope | only what was in the file when the prompt was sent (frozen at send time) |
+
+So: edit the bootstrap any time; agents started later always see the latest.
+
+## Troubleshooting
+
+All of these were hit and solved during development:
+
+- **"MCP server failed" chip in an agent's UI** — the server didn't spawn.
+  Historically caused by a *relative* path in the manifest args (agents spawn
+  MCP commands with cwd = workspace). This repo now ships `npx -y github:…`,
+  which is path-independent. Check that Node.js + npm are on PATH.
+- **Agent answers "no, I don't have that tool"** — either the session started
+  before the MCP was registered (restart the agent/CLI), or the spawn failed
+  (previous item). Sessions don't pick up MCP registration retroactively.
+- **First spawn of the MCP is slow** — `npx` downloads the package from
+  GitHub once per machine, then it's cached. Later spawns are instant.
+- **Agent ignores the pointer in `--prompt`** — the launch pointer is one line
+  by design (long envelopes with backticks/`$` break the CLI quoting); if the
+  model skips it, the session still has the MCP tool and the file bindings.
+- **Sync says SKIPPED for `~/.claude.json` / `opencode.json`** — those files
+  are only edited if they already exist (they belong to other tools); the
+  plugin never creates them.
+
+## FAQ
+
+- **Does it wrap text I type myself?** No. Hooks only see prompts Orca
+  submits (launch, dispatch, issue→prompt, `terminal send`), and the
+  `terminal.send` fallback only touches terminals that just launched an agent.
+- **Can I use it without Orca?** Yes — `python cli/sync-agent-context.py`
+  covers all file bindings and MCP registrations. You lose only the Orca hooks
+  (prompt envelope, launch env, workspace file).
+- **Does it send anything anywhere?** No. No telemetry, no network calls; the
+  only network touch is `npx` fetching this repo's package on first spawn.
+- **Where do repo-specific rules live?** The canonical bootstrap is
+  machine-global; per-repo context stays in each repo's `AGENTS.md` /
+  `.cursor/rules` (the bootstrap tells agents to read those). The optional
+  `.agents/agent-context.md` workspace file is opt-in.
+
+## Uninstall
+
+```bash
+orca plugin uninstall jjgouveia/agent-context-bridge
+```
+
+Remove `~/.agents/agent-bootstrap.md` (it's yours), and optionally delete the
+pointer lines from each harness file and the `agent-context-bridge` entries
+from the MCP configs — `.bak-agent-context-bridge` backups hold the
+pre-install state of every JSON config.
+
+## Project structure
+
+```
+orca-plugin.json    manifest: hooks, commands, panels, MCP server, settings
+src/worker.ts       Orca worker — hooks (prompt/launch/terminal), commands
+src/sync.ts         binding engine — idempotent, 15 targets
+src/seed.ts         first-run harvest: composes the bootstrap from existing files
+src/mcp-server.mjs  MCP server (stdio JSON-RPC, zero deps)
+src/panel.tsx       Context Bridge panel UI
+src/protocol.ts    shared types (binding status, injection events)
+src/context/        bundled bootstrap template
+cli/                standalone Python sync (no Orca required)
+docs/adr/           architecture decision records
+```
+
+Design decisions and the debugging history behind them (path-relativity
+trap, workspaceId formats, why pointers and not copies in the seed) live in
+[docs/adr/0001](docs/adr/0001-context-delivery-architecture.md).
+
 ## Development
 
 ```bash
@@ -336,6 +416,87 @@ ponteiros faltantes, registra o MCP server nos configs globais de cada harness
 Todos os bindings MCP apontam para o `src/mcp-server.mjs` bundled (path
 auto-localizado via `import.meta.url`) — serve `read_agent_context` +
 `context://canonical` a qualquer harness que rode à mão, sem passar pelo Orca.
+
+Antes de qualquer escrita em config JSON, o sync salva uma cópia
+`.bak-agent-context-bridge` ao lado do arquivo. Bindings de texto são
+append-only (uma linha de ponteiro) e nunca reescritos.
+
+### Quando uma edição no bootstrap chega aos agentes
+
+| Entrega | Quando pega a mudança |
+|---|---|
+| Tool/resource MCP | imediatamente — o server relê o arquivo a cada chamada |
+| Bindings de arquivo (`AGENTS.md`, rules, `instructions`) | próximo início de sessão |
+| SessionStart hooks | próximo início de sessão |
+| Envelope de prompt | só o que estava no arquivo quando o prompt foi enviado (congelado no envio) |
+
+Ou seja: edite o bootstrap quando quiser; agentes iniciados depois sempre veem
+a versão mais recente.
+
+### Troubleshooting
+
+Todos estes foram encontrados e resolvidos durante o desenvolvimento:
+
+- **Chip "MCP server failed" na UI de um agente** — o server não subiu.
+  Historicamente causado por path *relativo* nos args do manifest (agentes
+  spawnam commands MCP com cwd = workspace). Este repo hoje usa
+  `npx -y github:…`, que não depende de path. Confira Node.js + npm no PATH.
+- **Agente responde "não tenho essa tool"** — ou a sessão começou antes do MCP
+  ser registrado (reinicie o agente/CLI), ou o spawn falhou (item anterior).
+  Sessões não pegam registro de MCP retroativamente.
+- **Primeiro spawn do MCP é lento** — o `npx` baixa o pacote do GitHub uma
+  vez por máquina, depois fica cacheado. Spawns seguintes são instantâneos.
+- **Agente ignora o ponteiro no `--prompt`** — o ponteiro de launch tem uma
+  linha por design (envelopes longos com backticks/`$` quebram o quoting do
+  CLI); se o modelo pular, a sessão ainda tem a tool MCP e os bindings.
+- **Sync mostra SKIPPED pra `~/.claude.json` / `opencode.json`** — esses
+  arquivos só são editados se já existirem (pertencem a outras ferramentas);
+  o plugin nunca os cria.
+
+### FAQ
+
+- **Ele envelopa texto que eu mesmo digito?** Não. Os hooks só veem prompts
+  que o Orca submete (launch, dispatch, issue→prompt, `terminal send`), e o
+  fallback `terminal.send` só toca terminais que acabaram de lançar um agente.
+- **Dá pra usar sem o Orca?** Sim — `python cli/sync-agent-context.py` cobre
+  todos os bindings de arquivo e registros MCP. Você perde só os hooks do
+  Orca (envelope de prompt, env de launch, arquivo de workspace).
+- **Manda algo pra algum lugar?** Não. Sem telemetria, sem chamadas de rede; o
+  único toque na rede é o `npx` baixando o pacote deste repo no primeiro spawn.
+- **Onde ficam regras por repo?** O bootstrap canônico é global da máquina;
+  contexto por repo fica no `AGENTS.md` / `.cursor/rules` de cada repo (o
+  bootstrap instrui os agentes a lerem esses). O `.agents/agent-context.md`
+  de workspace é opt-in.
+
+### Desinstalar
+
+```bash
+orca plugin uninstall jjgouveia/agent-context-bridge
+```
+
+Remova `~/.agents/agent-bootstrap.md` (ele é seu), e opcionalmente as linhas
+de ponteiro de cada arquivo de harness e as entradas `agent-context-bridge`
+dos configs MCP — os backups `.bak-agent-context-bridge` guardam o estado
+pré-instalação de cada config JSON.
+
+### Estrutura do projeto
+
+```
+orca-plugin.json    manifest: hooks, commands, panels, MCP server, settings
+src/worker.ts       worker do Orca — hooks (prompt/launch/terminal), commands
+src/sync.ts         motor de bindings — idempotente, 15 alvos
+src/seed.ts         colheita da primeira run: compõe o bootstrap de arquivos existentes
+src/mcp-server.mjs  MCP server (stdio JSON-RPC, zero deps)
+src/panel.tsx       painel Context Bridge
+src/protocol.ts    tipos compartilhados (status de binding, eventos de injeção)
+src/context/        template bundled do bootstrap
+cli/                sync Python standalone (sem Orca)
+docs/adr/           registros de decisão de arquitetura
+```
+
+Decisões de design e o histórico de debug por trás delas (armadilha de path
+relativo, formatos de workspaceId, por que ponteiros e não cópias no seed)
+estão em [docs/adr/0001](docs/adr/0001-context-delivery-architecture.md).
 
 ### Desenvolvimento
 
