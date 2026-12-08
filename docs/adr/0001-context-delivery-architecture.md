@@ -86,6 +86,15 @@ path absoluto; pra publicação o caminho portátil é empacotar o server como
 pacote npm (`npx -y <pkg>` — no Windows o Orca wrapa `npx`/`npm`/`pnpm`/`yarn`
 em `cmd /c` automaticamente).
 
+**CLIs rodados à mão** (fora do `orca agent launch`, ex.: `agy` num terminal):
+o Orca não escreve o server nos configs globais dos harnesses — ele injeta só
+na config da sessão que lança. Cobertura: a Camada 1 também registra o server
+bundled (path auto-localizado via `import.meta.url` em `src/sync.ts`) nos
+`mcpServers` de `~/.cursor/mcp.json`, windsurf, `~/.gemini/config/mcp_config.json`,
+`~/.claude.json` e no `mcp` do `opencode.json`. E o ponteiro dos bindings de
+arquivo já faz o agente ler o bootstrap diretamente — verificado: um `agy`
+manual leu `agent-bootstrap.md` por conta própria.
+
 Alternativas avaliadas e descartadas:
 - Reescrever prompt arg com envelope multilinha — newline dentro de aspa quebra
   o comando (mantido o flattened).

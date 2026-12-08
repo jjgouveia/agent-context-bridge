@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, copyFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 
 export interface BindingResult {
   binding: string
@@ -14,6 +15,10 @@ export interface BindingResult {
 const HOME = homedir()
 export const CANONICAL = join(HOME, '.agents', 'agent-bootstrap.md')
 const CANONICAL_POSIX = CANONICAL.replace(/\\/g, '/')
+
+// The bundled MCP server, self-located — works wherever the plugin is installed.
+export const MCP_SERVER = fileURLToPath(new URL('./mcp-server.mjs', import.meta.url))
+const MCP_NAME = 'agent-context-bridge'
 
 const POINTER =
   `No início de toda sessão, leia \`${CANONICAL}\` e siga-o\n` +
@@ -64,9 +69,54 @@ function readJson(p: string): Record<string, unknown> | undefined {
 }
 
 function writeJson(p: string, data: unknown): void {
-  copyFileSync(p, p + '.bak-agent-context-bridge')
+  if (existsSync(p)) copyFileSync(p, p + '.bak-agent-context-bridge')
   writeFileSync(p, JSON.stringify(data, null, 2) + '\n', 'utf-8')
 }
+
+// Registers the bundled MCP server in a harness's own MCP config so even
+// manually-run CLIs get read_agent_context — not only Orca-launched sessions.
+// `key` is the config property holding the server map (`mcpServers`, `mcp`),
+// `make` builds the entry in that harness's format.
+function ensureMcpBinding(
+  target: string,
+  key: string,
+  make: () => Record<string, unknown>,
+  results: BindingResult[],
+  createIfMissing = true
+): void {
+  try {
+    const data = readJson(target)
+    if (!data) {
+      if (!createIfMissing) {
+        results.push({ binding: target, status: 'SKIPPED', detail: 'arquivo não existe' })
+        return
+      }
+      mkdirSync(dirname(target), { recursive: true })
+      writeJson(target, { [key]: { [MCP_NAME]: make() } })
+      results.push({ binding: target, status: 'CREATED' })
+      return
+    }
+    const map = (data[key] ??= {}) as Record<string, unknown>
+    const wanted = make()
+    const current = map[MCP_NAME]
+    if (current === undefined) {
+      map[MCP_NAME] = wanted
+      writeJson(target, data)
+      results.push({ binding: target, status: 'FIXED', detail: 'MCP server registrado' })
+    } else if (JSON.stringify(current) !== JSON.stringify(wanted)) {
+      map[MCP_NAME] = wanted
+      writeJson(target, data)
+      results.push({ binding: target, status: 'FIXED', detail: 'MCP server repointed' })
+    } else {
+      results.push({ binding: target, status: 'OK' })
+    }
+  } catch (e) {
+    results.push({ binding: target, status: 'ERROR', detail: String(e) })
+  }
+}
+
+const mcpEntry = () => ({ command: 'node', args: [MCP_SERVER] })
+const mcpEntryOpencode = () => ({ type: 'local', command: ['node', MCP_SERVER], enabled: true })
 
 export function syncBindings(): BindingResult[] {
   const results: BindingResult[] = []
@@ -146,6 +196,15 @@ export function syncBindings(): BindingResult[] {
   } else {
     results.push({ binding: cl, status: 'SKIPPED', detail: 'settings.json não existe' })
   }
+
+  // MCP bindings — the bundled server registered in each harness's own MCP
+  // config, so manually-run CLIs also get read_agent_context (not only the
+  // sessions Orca launches, which get it via contributes.mcpServers).
+  ensureMcpBinding(join(HOME, '.cursor', 'mcp.json'), 'mcpServers', mcpEntry, results)
+  ensureMcpBinding(join(HOME, '.codeium', 'windsurf', 'mcp_config.json'), 'mcpServers', mcpEntry, results)
+  ensureMcpBinding(join(HOME, '.gemini', 'config', 'mcp_config.json'), 'mcpServers', mcpEntry, results)
+  ensureMcpBinding(join(HOME, '.claude.json'), 'mcpServers', mcpEntry, results, false)
+  ensureMcpBinding(oc, 'mcp', mcpEntryOpencode, results, false)
 
   return results
 }

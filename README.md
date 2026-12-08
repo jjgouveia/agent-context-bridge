@@ -58,12 +58,16 @@ Then edit `~/.agents/agent-bootstrap.md` — it's the deployed canonical file.
 
 | Harness | Mecanismo | Alvo |
 |---|---|---|
-| Cursor + Devin | regras globais | `~/.cursor/rules/agent-bootstrap.mdc` |
-| Windsurf | global rules | `~/.codeium/windsurf/memories/global_rules.md` |
-| Claude Code | `SessionStart` hook + `CLAUDE.md` | `~/.claude/settings.json` |
+| Cursor + Devin | regras globais + MCP | `~/.cursor/rules/agent-bootstrap.mdc`, `~/.cursor/mcp.json` |
+| Windsurf | global rules + MCP | `~/.codeium/windsurf/memories/global_rules.md`, `~/…/mcp_config.json` |
+| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` |
 | Codex | `SessionStart` hook + `AGENTS.md` | `~/.codex/hooks.json` |
-| OpenCode | `instructions` + `AGENTS.md` | `~/.config/opencode/opencode.json` |
-| Antigravity/Gemini | global instructions | `~/.gemini/GEMINI.md` |
+| OpenCode | `instructions` + `AGENTS.md` + MCP | `~/.config/opencode/opencode.json` |
+| Antigravity/Gemini | global instructions + MCP | `~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json` |
+
+Todos os bindings MCP apontam para o `src/mcp-server.mjs` bundled (path
+auto-localizado via `import.meta.url`) — serve `read_agent_context` +
+`context://canonical` a qualquer harness que rode à mão, sem passar pelo Orca.
 
 ## Desenvolvimento
 
