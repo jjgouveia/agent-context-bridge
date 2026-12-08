@@ -19,6 +19,7 @@
   "contributes": {
     "hooks": [
       { "event": "agent.prompt.before" },
+      { "event": "terminal.send" },
       { "event": "agent.launch.before" },
       { "event": "workspace.create.after" }
     ],

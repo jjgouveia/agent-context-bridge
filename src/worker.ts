@@ -33,8 +33,29 @@ function isLocalPath(p: string | undefined | null): p is string {
   return !lower.startsWith('\\\\wsl') && !lower.startsWith('//wsl')
 }
 
+// Launch prompts ride inside the CLI command as a quoted arg (e.g.
+// `opencode2 --prompt "..."), bypassing every prompt hook. Rewriting the arg
+// is the only interception point — the envelope is flattened to one line
+// because a raw newline inside a quoted command arg would split the command.
+const PROMPT_ARG = /(--prompt|--message)\s+("([^"]*)"|'([^']*)')/
+
+function wrapCommandPrompt(command: string, context: string): string | null {
+  const m = PROMPT_ARG.exec(command)
+  if (!m) return null
+  const inner = m[3] ?? m[4]
+  if (!inner || inner.includes(MARKER) || inner.includes('agent-bootstrap.md')) return null
+  const flat = context.replace(/\s+/g, ' ').trim()
+  const quote = m[2].startsWith('"') ? '"' : "'"
+  return (
+    command.slice(0, m.index) +
+    `${m[1]} ${quote}${MARKER} ${flat} </agent-context-bridge> ${inner}${quote}` +
+    command.slice(m.index + m[0].length)
+  )
+}
+
 export default function activate(orca: Orca): void {
   const injected = new Set<string>() // terminalIds that already got the context
+  const pendingLaunch = new Map<string, number>() // terminalIds awaiting their launch prompt
   const cfg: Cfg = { injectPrompts: 'first-per-terminal', writeWorkspaceFile: false, contextPath: '' }
 
   const ready = (async () => {
@@ -153,7 +174,8 @@ export default function activate(orca: Orca): void {
   orca.hooks.on('agent.launch.before', async (event, next) => {
     try {
       await ready
-      orca.log(`launch.before: agent=${event.agent} ws=${event.workspaceId ?? 'null'} kind=${event.workspaceKind ?? 'null'}`)
+      orca.log(`launch.before: agent=${event.agent} ws=${event.workspaceId ?? 'null'} kind=${event.workspaceKind ?? 'null'} cmd=${String(event.command).slice(0, 160)}`)
+      if (event.terminalId) pendingLaunch.set(event.terminalId, Date.now())
       if (!event.workspaceId) return undefined
       const res = (await orca.host.call('workspace.list')) as {
         workspaces?: Array<{ id?: string; path?: string; hostId?: string | null }>
@@ -173,14 +195,50 @@ export default function activate(orca: Orca): void {
         return undefined
       }
       if (!isLocalPath(ws.path)) return undefined
-      orca.log(`launch env: AGENT_CONTEXT_BOOTSTRAP -> ${event.agent} (${event.terminalId ?? 'no-terminal'})`)
+      const wrappedCmd = wrapCommandPrompt(event.command, readContext())
+      orca.log(
+        `launch env: AGENT_CONTEXT_BOOTSTRAP -> ${event.agent} (${event.terminalId ?? 'no-terminal'})` +
+          (wrappedCmd ? ' + prompt enveloped' : '')
+      )
+      if (wrappedCmd && event.terminalId) {
+        injected.add(event.terminalId)
+        persistInjected()
+      }
       return next({
         ...event,
+        command: wrappedCmd ?? event.command,
         env: { ...event.env, AGENT_CONTEXT_BOOTSTRAP: CANONICAL }
       })
     } catch {
       return undefined // pass-through on failure: injection is best-effort
     }
+  })
+
+  // --- terminal.send: catch launch prompts Orca hands to the terminal raw ---
+  // A launch prompt arrives as a plain PTY write before the agent is
+  // recognized, so it bypasses agent.prompt.before. Correlate with launches:
+  // only terminals that just had an agent launch get wrapped, which keeps
+  // shells and orchestration sends untouched.
+  orca.hooks.on('terminal.send', async (event, next) => {
+    await ready
+    const launchedAt = pendingLaunch.get(event.terminalId)
+    if (launchedAt === undefined) return undefined
+    pendingLaunch.delete(event.terminalId)
+    if (Date.now() - launchedAt > 60_000) return undefined // stale: not the launch prompt
+    if (injected.has(event.terminalId)) return undefined // prompt hook already wrapped it
+    if (event.text.includes(MARKER) || event.text.includes('agent-bootstrap.md')) return undefined
+
+    const context = readContext()
+    if (!context) return undefined
+
+    injected.add(event.terminalId)
+    persistInjected()
+    orca.panels.post('acb.changed', {})
+    orca.log(`injected context into launch send (${event.inputKind}, ${event.terminalId})`)
+    return next({
+      ...event,
+      text: `${MARKER}\n${context}\n</agent-context-bridge>\n\n${event.text}`
+    })
   })
 
   // --- workspace.create.after: drop a pointer file (opt-in) -----------------
