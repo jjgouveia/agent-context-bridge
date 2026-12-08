@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-context-bridge",
   "name": "Agent Context Bridge",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Injects your canonical context (bootstrap, napkins, rules) into every agent Orca launches \u2014 any harness, one source of truth.",
   "engines": {
     "orca": ">=1.4.276"
