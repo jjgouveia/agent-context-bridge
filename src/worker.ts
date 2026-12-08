@@ -4,10 +4,11 @@
 // context pointer into new workspaces, and syncs file-based bindings.
 // Orca transpiles this file when it loads: no build step.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { syncBindings, CANONICAL } from './sync'
+import type { AcbState } from './protocol'
 
 const MARKER = '<agent-context-bridge>'
 const BUNDLED = fileURLToPath(new URL('./context/bootstrap.md', import.meta.url))
@@ -65,6 +66,13 @@ export default function activate(orca: Orca): void {
     void orca.storage.set('injected', [...injected].slice(-500))
   }
 
+  function contextSource(): { path: string | null; bytes: number } {
+    for (const p of [cfg.contextPath.trim(), CANONICAL, BUNDLED]) {
+      if (p && existsSync(p)) return { path: p, bytes: statSync(p).size }
+    }
+    return { path: null, bytes: 0 }
+  }
+
   function readContext(): string {
     for (const p of [cfg.contextPath.trim(), CANONICAL, BUNDLED]) {
       if (p && existsSync(p)) {
@@ -79,23 +87,43 @@ export default function activate(orca: Orca): void {
   }
 
   function updateStatusBar(): void {
-    const results = syncBindings()
+    let results
+    try {
+      results = syncBindings()
+    } catch (e) {
+      orca.log(`statusBar syncBindings failed: ${e}`)
+      return
+    }
     const ok = results.filter((r) => r.status === 'OK' || r.status === 'FIXED' || r.status === 'CREATED')
     const tone = ok.length === results.length ? 'success' : 'warning'
-    const homePrefix = (process.env.USERPROFILE ?? process.env.HOME ?? '') + '\\'
-    const lines = results.map((r) => {
-      const short = r.binding.startsWith(homePrefix) ? '~/' + r.binding.slice(homePrefix.length) : r.binding
+    const parts = results.map((r) => {
       const icon = r.status === 'OK' ? '✓' : r.status === 'SKIPPED' ? '–' : '!'
-      return `${icon} ${short}${r.detail ? ` — ${r.detail}` : ''}`
+      return `${icon} ${labelOf(r.binding)}`
     })
+    let tooltip = `Agent Context Bridge — ${ok.length}/${results.length}\n${parts.join(' · ')}`
+    if (tooltip.length > 250) tooltip = tooltip.slice(0, 247) + '…'
     void orca.host
       .call('statusBar.update', {
         id: 'acb-status',
         text: `ACB ${ok.length}/${results.length}`,
         tone,
-        tooltip: `Agent Context Bridge — ${ok.length}/${results.length} bindings\n\n${lines.join('\n')}`
+        tooltip
       })
-      .catch(() => {})
+      .catch((e) => orca.log(`statusBar.update rejected: ${e}`))
+  }
+
+  function labelOf(p: string): string {
+    const n = p.replace(/\\/g, '/')
+    if (n.endsWith('agent-bootstrap.mdc')) return 'cursor rules'
+    if (n.endsWith('.claude/CLAUDE.md')) return 'claude.md'
+    if (n.endsWith('global_rules.md')) return 'windsurf rules'
+    if (n.endsWith('.codex/AGENTS.md')) return 'codex agents.md'
+    if (n.endsWith('opencode/AGENTS.md')) return 'opencode agents.md'
+    if (n.endsWith('GEMINI.md')) return 'gemini.md'
+    if (n.endsWith('opencode.json')) return 'opencode instructions'
+    if (n.endsWith('hooks.json')) return 'codex sessionstart'
+    if (n.endsWith('settings.json')) return 'claude sessionstart'
+    return n.split('/').pop() ?? p
   }
 
   // --- agent.prompt.before: inject the context into Orca-submitted prompts ---
@@ -112,6 +140,7 @@ export default function activate(orca: Orca): void {
 
     injected.add(event.terminalId)
     persistInjected()
+    orca.panels.post('acb.changed', {})
     orca.log(`injected context into ${event.agent ?? 'agent'} prompt (${event.inputKind}, ${event.terminalId})`)
     return next({
       ...event,
@@ -157,6 +186,47 @@ export default function activate(orca: Orca): void {
       orca.log(`workspace file failed: ${e}`)
     }
     return undefined
+  })
+
+  // --- panel requests -------------------------------------------------------
+  function panelState(): AcbState {
+    const results = syncBindings()
+    const ok = results.filter((r) => r.status === 'OK' || r.status === 'FIXED' || r.status === 'CREATED')
+    const homePrefix = (process.env.USERPROFILE ?? process.env.HOME ?? '') + '\\'
+    const ctx = contextSource()
+    return {
+      ok: ok.length,
+      total: results.length,
+      bindings: results.map((r) => {
+        const b: AcbState['bindings'][number] = {
+          label: labelOf(r.binding),
+          path: r.binding.startsWith(homePrefix) ? '~/' + r.binding.slice(homePrefix.length) : r.binding,
+          status: r.status
+        }
+        if (r.detail !== undefined) b.detail = r.detail
+        return b
+      }),
+      injectedTerminals: injected.size,
+      contextPath: ctx.path,
+      contextBytes: ctx.bytes,
+      injectPrompts: cfg.injectPrompts
+    }
+  }
+
+  orca.panels.handle('acb.state', () => {
+    const s = panelState()
+    try {
+      orca.log(`acb.state -> ${JSON.stringify(s).slice(0, 600)}`)
+    } catch (e) {
+      orca.log(`acb.state stringify failed: ${e}`)
+    }
+    return s
+  })
+  orca.panels.handle('acb.sync', () => {
+    const s = panelState()
+    updateStatusBar()
+    orca.panels.post('acb.changed', {})
+    return s
   })
 
   // --- commands -------------------------------------------------------------

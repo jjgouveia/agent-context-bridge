@@ -32,6 +32,15 @@
         "title": "Agent Context Bridge: Show status"
       }
     ],
+    "panels": [
+      {
+        "id": "acb-panel",
+        "title": "Context Bridge",
+        "icon": "link",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
     "statusBarItems": [
       {
         "id": "acb-status",
