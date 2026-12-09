@@ -336,12 +336,32 @@ export default function activate(orca: Orca): void {
   orca.commands.register('agent-context-bridge.status', () => {
     const results = syncBindings({ checkOnly: true })
     const lines = results.map((r) => `[${r.status}] ${r.binding}`)
+    const missing = results.filter((r) => r.status === 'MISSING').length
     void orca.host
       .call('notifications.show', {
         title: 'Agent Context Bridge — status',
-        body: lines.join('\n').slice(0, 900)
+        body:
+          lines.join('\n').slice(0, 900) +
+          (missing ? '\n\nRun "Agent Context Bridge: Sync bindings" to provision the missing ones.' : '')
       })
       .catch(() => {})
+    updateStatusBar()
+  })
+
+  orca.commands.register('agent-context-bridge.unsync', () => {
+    const results = unsyncBindings()
+    const removed = results.filter((r) => r.status === 'REMOVED')
+    const left = results.filter((r) => r.status === 'LEFT')
+    void orca.host
+      .call('notifications.show', {
+        title: 'Agent Context Bridge',
+        body:
+          `Unsync: removed ${removed.length} binding(s).` +
+          (left.length ? ` Left untouched: ${left.map((r) => r.binding.split(/[\\/]/).pop()).join(', ')}.` : '') +
+          ' Restart your harnesses for it to take effect.'
+      })
+      .catch(() => {})
+    orca.panels.post('acb.changed', {})
     updateStatusBar()
   })
 
