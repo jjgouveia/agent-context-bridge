@@ -163,10 +163,21 @@ missing pointers, registers the MCP server in each harness's global config
 |---|---|---|
 | Cursor + Devin | global rules + MCP | `~/.cursor/rules/agent-bootstrap.mdc`, `~/.cursor/mcp.json` |
 | Windsurf | global rules + MCP | `~/.codeium/windsurf/memories/global_rules.md`, `~/…/mcp_config.json` |
-| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` |
+| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/…`, see below) |
 | Codex | `SessionStart` hook + `AGENTS.md` | `~/.codex/hooks.json` |
 | OpenCode | `instructions` + `AGENTS.md` + MCP | `~/.config/opencode/opencode.json` |
 | Antigravity/Gemini | global instructions + MCP | `~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json` |
+
+**`CLAUDE_CONFIG_DIR`.** When it is set (e.g. `CLAUDE_CONFIG_DIR=~/.claude-work`),
+Claude Code reads its user config from that folder instead of `~/.claude`, and
+its state file moves with it to `$CLAUDE_CONFIG_DIR/.claude.json`. Sync follows
+the same variable: `CLAUDE.md`, the `SessionStart` hook (`settings.json`) and the
+MCP entry (`.claude.json`) go into that folder; `~/.claude` and `~/.claude.json`
+are left untouched. A leading `~` is expanded. Run sync with the same value of
+the variable your `claude` runs with. As with `~/.claude`, `settings.json` and
+`.claude.json` are only edited when they already exist (start `claude` once, or
+create `settings.json` with `{}`). Global rules in `~/.claude/rules/` are not
+managed by this plugin.
 
 Every MCP binding points at the bundled `src/mcp-server.mjs` (self-located
 path via `import.meta.url`) — serving `read_agent_context` +
@@ -268,6 +279,7 @@ orca plugin dev watch . --json   # hot-reload + logs
 orca plugin test . --json        # worker tests (hooks)
 orca plugin validate . --json    # manifest check
 npx tsc -p .                     # typecheck
+python3 -m unittest discover -s cli -p "test_*.py"   # standalone CLI tests
 ```
 
 ## Publish
@@ -434,10 +446,20 @@ ponteiros faltantes, registra o MCP server nos configs globais de cada harness
 |---|---|---|
 | Cursor + Devin | regras globais + MCP | `~/.cursor/rules/agent-bootstrap.mdc`, `~/.cursor/mcp.json` |
 | Windsurf | global rules + MCP | `~/.codeium/windsurf/memories/global_rules.md`, `~/…/mcp_config.json` |
-| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` |
+| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` (ou `$CLAUDE_CONFIG_DIR/…`, ver abaixo) |
 | Codex | `SessionStart` hook + `AGENTS.md` | `~/.codex/hooks.json` |
 | OpenCode | `instructions` + `AGENTS.md` + MCP | `~/.config/opencode/opencode.json` |
 | Antigravity/Gemini | global instructions + MCP | `~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json` |
+
+**`CLAUDE_CONFIG_DIR`.** Quando está setada (ex.: `CLAUDE_CONFIG_DIR=~/.claude-work`),
+o Claude Code lê a config de usuário dessa pasta em vez de `~/.claude`, e o
+arquivo de estado vai junto para `$CLAUDE_CONFIG_DIR/.claude.json`. O sync segue a
+mesma variável: `CLAUDE.md`, o hook `SessionStart` (`settings.json`) e a entrada
+MCP (`.claude.json`) vão para essa pasta; `~/.claude` e `~/.claude.json` ficam
+intocados. `~` no começo é expandido. Rode o sync com o mesmo valor da variável
+com que o `claude` roda. Como em `~/.claude`, `settings.json` e `.claude.json` só
+são editados se já existirem (abra o `claude` uma vez, ou crie o `settings.json`
+com `{}`). Regras globais em `~/.claude/rules/` não são geridas pelo plugin.
 
 Todos os bindings MCP apontam para o `src/mcp-server.mjs` bundled (path
 auto-localizado via `import.meta.url`) — serve `read_agent_context` +
@@ -540,6 +562,7 @@ orca plugin dev watch . --json   # hot-reload + logs
 orca plugin test . --json        # testes do worker (hooks)
 orca plugin validate . --json    # manifest check
 npx tsc -p .                     # typecheck
+python3 -m unittest discover -s cli -p "test_*.py"   # testes do CLI standalone
 ```
 
 ### Publicar

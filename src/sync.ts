@@ -7,7 +7,7 @@
 // inspection used by activation/status; writes happen only in write mode,
 // and `unsyncBindings()` reverts exactly what the sync added.
 import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, copyFileSync, rmSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { composeBootstrap, harvestSources } from './seed'
@@ -50,6 +50,39 @@ function agentsMd(canonical: string): string {
 }
 
 const isWin = process.platform === 'win32'
+
+export interface ClaudePaths {
+  dir: string // where Claude Code reads settings.json and the user CLAUDE.md
+  stateFile: string // Claude Code's own state file (holds user-scope mcpServers)
+  custom: boolean // true when CLAUDE_CONFIG_DIR redirected it
+}
+
+// Claude Code reads its user-level config from $CLAUDE_CONFIG_DIR when that
+// variable is set: settings.json, CLAUDE.md and its state file .claude.json
+// all live inside that directory (verified on 2.1.346 and 2.1.347: with the
+// variable set, .claude.json is created at $CLAUDE_CONFIG_DIR/.claude.json,
+// never at ~/.claude.json). Unset or empty keeps the historical layout:
+// ~/.claude/ plus ~/.claude.json. A leading ~ is expanded against the given
+// home. Claude Code itself does NOT expand a literal ~ (a quoted '~/x' that
+// reaches it unexpanded is resolved relative to its cwd); shells expand the
+// unquoted form before either process sees it. Relative paths resolve
+// against the current directory, as Claude Code does.
+export function claudePaths(home: string, env: Record<string, string | undefined> = process.env): ClaudePaths {
+  const raw = (env.CLAUDE_CONFIG_DIR ?? '').trim()
+  if (!raw) return { dir: join(home, '.claude'), stateFile: join(home, '.claude.json'), custom: false }
+  let p = raw
+  if (p === '~') p = home
+  else if (p.startsWith('~/') || p.startsWith('~\\')) p = join(home, p.slice(2))
+  const dir = resolve(p)
+  return { dir, stateFile: join(dir, '.claude.json'), custom: true }
+}
+
+// Tests pass a home to sandbox the run; they must never be redirected into a
+// real CLAUDE_CONFIG_DIR inherited from the developer's shell, so an explicit
+// home without an explicit env means "no CLAUDE_CONFIG_DIR".
+function envFor(opts: { home?: string; env?: Record<string, string | undefined> }): Record<string, string | undefined> {
+  return opts.env ?? (opts.home ? {} : process.env)
+}
 
 function readJson(p: string): Record<string, unknown> | undefined {
   try {
@@ -169,11 +202,13 @@ function harnessGate(harnessDir: string, target: string, results: BindingResult[
 export interface SyncOptions {
   checkOnly?: boolean
   home?: string // test hook — defaults to the real home
+  env?: Record<string, string | undefined> // test hook — defaults to process.env ({} when home is given)
 }
 
 export function syncBindings(opts: SyncOptions = {}): BindingResult[] {
   const write = !opts.checkOnly
   const home = opts.home ?? HOME
+  const claude = claudePaths(home, envFor(opts))
   const canonical = join(home, '.agents', 'agent-bootstrap.md')
   const canonicalPosix = canonical.replace(/\\/g, '/')
   const results: BindingResult[] = []
@@ -190,7 +225,7 @@ export function syncBindings(opts: SyncOptions = {}): BindingResult[] {
     results.push({ binding: canonical, status: 'MISSING', detail: 'bootstrap not seeded yet' })
   } else {
     try {
-      const harvested = composeBootstrap(harvestSources(home), new Date().toISOString().slice(0, 10))
+      const harvested = composeBootstrap(harvestSources(home, claude.custom ? claude.dir : undefined), new Date().toISOString().slice(0, 10))
       const content = harvested || readFileSync(fileURLToPath(new URL('./context/bootstrap.md', import.meta.url)), 'utf-8')
       mkdirSync(dirname(canonical), { recursive: true })
       writeFileSync(canonical, content, 'utf-8')
@@ -216,7 +251,8 @@ export function syncBindings(opts: SyncOptions = {}): BindingResult[] {
   if (harnessGate(cursorDir, join(cursorDir, 'rules', 'agent-bootstrap.mdc'), results)) {
     ensureFileBinding(join(cursorDir, 'rules', 'agent-bootstrap.mdc'), CURSOR_MDC, results, write)
   }
-  const claudeDir = join(home, '.claude')
+  // Claude Code: ~/.claude, or $CLAUDE_CONFIG_DIR when set (see claudePaths).
+  const claudeDir = claude.dir
   if (harnessGate(claudeDir, join(claudeDir, 'CLAUDE.md'), results)) {
     ensureFileBinding(join(claudeDir, 'CLAUDE.md'), POINTER, results, write)
   }
@@ -335,11 +371,12 @@ export function syncBindings(opts: SyncOptions = {}): BindingResult[] {
   } else {
     results.push({ binding: join(geminiDir, 'config', 'mcp_config.json'), status: 'SKIPPED', mechanism: 'mcp', detail: 'harness not detected' })
   }
-  // ~/.claude.json is Claude Code's own state file — never created by us.
-  if (existsSync(claudeDir) || existsSync(join(home, '.claude.json'))) {
-    ensureMcpBinding(join(home, '.claude.json'), 'mcpServers', mcpEntry, results, write, false)
+  // .claude.json is Claude Code's own state file — never created by us.
+  // ~/.claude.json by default, $CLAUDE_CONFIG_DIR/.claude.json when set.
+  if (existsSync(claudeDir) || existsSync(claude.stateFile)) {
+    ensureMcpBinding(claude.stateFile, 'mcpServers', mcpEntry, results, write, false)
   } else {
-    results.push({ binding: join(home, '.claude.json'), status: 'SKIPPED', mechanism: 'mcp', detail: 'harness not detected' })
+    results.push({ binding: claude.stateFile, status: 'SKIPPED', mechanism: 'mcp', detail: 'harness not detected' })
   }
   ensureMcpBinding(oc, 'mcp', mcpEntryOpencode, results, write, false)
 
@@ -411,8 +448,9 @@ function filterSessionStart(ss: unknown): { out: unknown; removed: number } {
   return { out: groups, removed }
 }
 
-export function unsyncBindings(opts: { home?: string } = {}): BindingResult[] {
+export function unsyncBindings(opts: { home?: string; env?: Record<string, string | undefined> } = {}): BindingResult[] {
   const home = opts.home ?? HOME
+  const claude = claudePaths(home, envFor(opts))
   const canonical = join(home, '.agents', 'agent-bootstrap.md')
   const canonicalPosix = canonical.replace(/\\/g, '/')
   const results: BindingResult[] = []
@@ -447,7 +485,7 @@ export function unsyncBindings(opts: { home?: string } = {}): BindingResult[] {
 
   // Text pointers appended to harness files.
   const textTargets = [
-    join(home, '.claude', 'CLAUDE.md'),
+    join(claude.dir, 'CLAUDE.md'),
     join(home, '.codeium', 'windsurf', 'memories', 'global_rules.md'),
     join(home, '.codex', 'AGENTS.md'),
     join(home, '.config', 'opencode', 'AGENTS.md'),
@@ -490,7 +528,7 @@ export function unsyncBindings(opts: { home?: string } = {}): BindingResult[] {
   }
 
   // SessionStart hooks (codex + claude).
-  for (const target of [join(home, '.codex', 'hooks.json'), join(home, '.claude', 'settings.json')]) {
+  for (const target of [join(home, '.codex', 'hooks.json'), join(claude.dir, 'settings.json')]) {
     const data = readJson(target)
     if (!data) {
       push(target, 'SKIPPED', 'config file does not exist')
@@ -513,7 +551,7 @@ export function unsyncBindings(opts: { home?: string } = {}): BindingResult[] {
     [join(home, '.cursor', 'mcp.json'), 'mcpServers'],
     [join(home, '.codeium', 'windsurf', 'mcp_config.json'), 'mcpServers'],
     [join(home, '.gemini', 'config', 'mcp_config.json'), 'mcpServers'],
-    [join(home, '.claude.json'), 'mcpServers'],
+    [claude.stateFile, 'mcpServers'],
     [oc, 'mcp']
   ]
   for (const [target, key] of mcpTargets) {

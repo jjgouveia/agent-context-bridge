@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execSync } from 'node:child_process'
-import { syncBindings, unsyncBindings, shQuote } from './sync'
+import { syncBindings, unsyncBindings, shQuote, claudePaths } from './sync'
 
 function freshHome(): string {
   return mkdtempSync(join(tmpdir(), 'acb-home-'))
@@ -134,5 +134,114 @@ test('a user-modified mdc is never deleted', () => {
     results.some((r) => r.binding === mdc && r.status === 'LEFT'),
     'reported as LEFT'
   )
+  rmSync(home, { recursive: true, force: true })
+})
+
+// --- CLAUDE_CONFIG_DIR -------------------------------------------------------
+// Claude Code reads settings.json, CLAUDE.md and .claude.json from
+// $CLAUDE_CONFIG_DIR when it is set; the bindings must land there.
+
+function seedClaude(dir: string, stateFile: string): void {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'settings.json'), '{}', 'utf-8')
+  writeFileSync(stateFile, JSON.stringify({ numStartups: 1 }), 'utf-8')
+}
+
+function countHooks(settingsPath: string): number {
+  const data = JSON.parse(readFileSync(settingsPath, 'utf-8'))
+  return JSON.stringify(data.hooks?.SessionStart ?? []).split('agent-bootstrap.md').length - 1
+}
+
+test('claudePaths: unset or empty keeps ~/.claude and ~/.claude.json', () => {
+  const home = '/h'
+  for (const env of [{}, { CLAUDE_CONFIG_DIR: '' }, { CLAUDE_CONFIG_DIR: '   ' }]) {
+    const p = claudePaths(home, env)
+    assert.equal(p.dir, join(home, '.claude'))
+    assert.equal(p.stateFile, join(home, '.claude.json'))
+    assert.equal(p.custom, false)
+  }
+})
+
+test('claudePaths: expands ~ and puts .claude.json inside the config dir', () => {
+  const home = '/h'
+  const p = claudePaths(home, { CLAUDE_CONFIG_DIR: '~/.claude-work' })
+  assert.equal(p.dir, join(home, '.claude-work'))
+  assert.equal(p.stateFile, join(home, '.claude-work', '.claude.json'))
+  assert.equal(p.custom, true)
+  assert.equal(claudePaths(home, { CLAUDE_CONFIG_DIR: '~' }).dir, home)
+  assert.equal(claudePaths(home, { CLAUDE_CONFIG_DIR: '/srv/cc' }).stateFile, join('/srv/cc', '.claude.json'))
+})
+
+test('without CLAUDE_CONFIG_DIR: CLAUDE.md, hook and MCP go to ~/.claude and ~/.claude.json', () => {
+  const home = freshHome()
+  seedClaude(join(home, '.claude'), join(home, '.claude.json'))
+  syncBindings({ home, env: {} })
+  assert.ok(readFileSync(join(home, '.claude', 'CLAUDE.md'), 'utf-8').includes('agent-bootstrap.md'), 'pointer in ~/.claude/CLAUDE.md')
+  assert.equal(countHooks(join(home, '.claude', 'settings.json')), 1, 'hook in ~/.claude/settings.json')
+  const state = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf-8'))
+  assert.ok(state.mcpServers?.['agent-context-bridge'], 'MCP in ~/.claude.json')
+  assert.equal(state.numStartups, 1, 'Claude state preserved')
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('with CLAUDE_CONFIG_DIR=~/.claude-work: bindings land in the config dir, ~/.claude untouched', () => {
+  const home = freshHome()
+  const work = join(home, '.claude-work')
+  seedClaude(work, join(work, '.claude.json'))
+  // the old layout also exists — it must not be written to
+  mkdirSync(join(home, '.claude'), { recursive: true })
+  const legacyRules = '# legacy rules that still live in ~/.claude\n'
+  writeFileSync(join(home, '.claude', 'CLAUDE.md'), legacyRules, 'utf-8')
+  writeFileSync(join(home, '.claude.json'), '{}', 'utf-8')
+
+  const results = syncBindings({ home, env: { CLAUDE_CONFIG_DIR: '~/.claude-work' } })
+
+  assert.ok(readFileSync(join(work, 'CLAUDE.md'), 'utf-8').includes('agent-bootstrap.md'), 'pointer in $CLAUDE_CONFIG_DIR/CLAUDE.md')
+  assert.equal(countHooks(join(work, 'settings.json')), 1, 'hook in $CLAUDE_CONFIG_DIR/settings.json')
+  const state = JSON.parse(readFileSync(join(work, '.claude.json'), 'utf-8'))
+  assert.ok(state.mcpServers?.['agent-context-bridge'], 'MCP in $CLAUDE_CONFIG_DIR/.claude.json')
+  assert.equal(readFileSync(join(home, '.claude', 'CLAUDE.md'), 'utf-8'), legacyRules, '~/.claude/CLAUDE.md untouched')
+  assert.equal(readFileSync(join(home, '.claude.json'), 'utf-8'), '{}', '~/.claude.json untouched')
+  assert.ok(!results.some((r) => r.binding.startsWith(join(home, '.claude') + '/') || r.binding === join(home, '.claude.json')), 'no binding reported under ~/.claude')
+  // the legacy rules are harvested into the seeded bootstrap so they are not lost
+  assert.ok(readFileSync(join(home, '.agents', 'agent-bootstrap.md'), 'utf-8').includes('legacy rules'), 'legacy CLAUDE.md harvested')
+
+  // unsync honors the same directory
+  unsyncBindings({ home, env: { CLAUDE_CONFIG_DIR: '~/.claude-work' } })
+  assert.equal(countHooks(join(work, 'settings.json')), 0, 'hook removed from config dir')
+  assert.ok(!readFileSync(join(work, '.claude.json'), 'utf-8').includes('agent-context-bridge'), 'MCP removed from config dir')
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('sync is idempotent (with and without CLAUDE_CONFIG_DIR): second run changes nothing', () => {
+  for (const env of [{}, { CLAUDE_CONFIG_DIR: '~/.claude-work' }]) {
+    const home = freshHome()
+    const p = claudePaths(home, env)
+    seedClaude(p.dir, p.stateFile)
+    syncBindings({ home, env })
+    const snap = () => [join(p.dir, 'CLAUDE.md'), join(p.dir, 'settings.json'), p.stateFile].map((f) => readFileSync(f, 'utf-8'))
+    const first = snap()
+    const second = syncBindings({ home, env })
+    assert.deepEqual(snap(), first, 'files byte-identical after second sync')
+    assert.equal(countHooks(join(p.dir, 'settings.json')), 1, 'exactly one hook')
+    assert.equal(readFileSync(join(p.dir, 'CLAUDE.md'), 'utf-8').split('agent-bootstrap.md').length - 1, 1, 'exactly one pointer')
+    assert.ok(!second.some((r) => r.status === 'FIXED' || r.status === 'CREATED'), 'second run reports nothing fixed/created')
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('an explicit home never inherits a real CLAUDE_CONFIG_DIR from the shell', () => {
+  const home = freshHome()
+  mkdirSync(join(home, '.claude'), { recursive: true })
+  const saved = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = join(home, 'must-not-be-used')
+  try {
+    syncBindings({ home })
+  } finally {
+    if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR
+    else process.env.CLAUDE_CONFIG_DIR = saved
+  }
+  assert.ok(!existsSync(join(home, 'must-not-be-used')), 'shell CLAUDE_CONFIG_DIR ignored when home is given')
+  assert.ok(existsSync(join(home, '.claude', 'CLAUDE.md')), 'default layout used')
   rmSync(home, { recursive: true, force: true })
 })
