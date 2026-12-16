@@ -8,6 +8,9 @@ import { join } from 'node:path'
 const home = mkdtempSync(join(tmpdir(), 'acb-cmdhome-'))
 process.env.USERPROFILE = home
 process.env.HOME = home
+// A CLAUDE_CONFIG_DIR inherited from the developer's shell would redirect the
+// Claude bindings out of the throwaway home and into the real config dir.
+delete process.env.CLAUDE_CONFIG_DIR
 
 // Seed one harness so sync has something to provision.
 mkdirSync(join(home, '.claude'), { recursive: true })

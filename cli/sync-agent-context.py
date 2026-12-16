@@ -12,11 +12,40 @@
 # Uso: python cli/sync-agent-context.py   (na raiz deste repo)
 
 import json
+import os
+import shlex
 import shutil
 import sys
 from pathlib import Path
 
 HOME = Path.home()
+
+
+def claude_paths(home: Path, env=os.environ):
+    """Onde o Claude Code lê a config de usuário.
+
+    Com CLAUDE_CONFIG_DIR setado, settings.json, CLAUDE.md e o arquivo de
+    estado .claude.json (que guarda os mcpServers de escopo user) ficam DENTRO
+    dessa pasta — verificado na 2.1.346 e na 2.1.347: com a variável setada o
+    .claude.json nasce em $CLAUDE_CONFIG_DIR/.claude.json, nunca em
+    ~/.claude.json. Sem a variável (ou vazia): ~/.claude e ~/.claude.json,
+    como sempre. ~ no começo é expandido; caminho relativo resolve contra o
+    cwd, como o próprio Claude Code faz.
+    """
+    raw = (env.get("CLAUDE_CONFIG_DIR") or "").strip()
+    if not raw:
+        return home / ".claude", home / ".claude.json", False
+    if raw == "~":
+        p = home
+    elif raw.startswith("~/") or raw.startswith("~\\"):
+        p = home / raw[2:]
+    else:
+        p = Path(raw)
+    d = Path(os.path.abspath(p))
+    return d, d / ".claude.json", True
+
+
+CLAUDE_DIR, CLAUDE_JSON, CLAUDE_CUSTOM = claude_paths(HOME)
 BOOTSTRAP = HOME / ".agents" / "agent-bootstrap.md"
 BOOTSTRAP_POSIX = str(BOOTSTRAP).replace("\\", "/")
 POINTER = f"At the start of every session, read `{BOOTSTRAP}` and follow it.\n"
@@ -62,6 +91,8 @@ def harvest_sources() -> list:
     out = []
     singles = [
         ("~/.claude/CLAUDE.md", HOME / ".claude" / "CLAUDE.md"),
+        *([("$CLAUDE_CONFIG_DIR/CLAUDE.md", CLAUDE_DIR / "CLAUDE.md")]
+          if CLAUDE_CUSTOM and CLAUDE_DIR != HOME / ".claude" else []),
         ("~/.codex/AGENTS.md", HOME / ".codex" / "AGENTS.md"),
         ("~/.config/opencode/AGENTS.md", HOME / ".config" / "opencode" / "AGENTS.md"),
         ("~/.gemini/GEMINI.md", HOME / ".gemini" / "GEMINI.md"),
@@ -175,7 +206,7 @@ AGENTS_MD = f"""# Global instructions
 {POINTER}"""
 
 ensure_file_binding(HOME / ".cursor/rules/agent-bootstrap.mdc", CURSOR_MDC)
-ensure_file_binding(HOME / ".claude/CLAUDE.md", "\n" + POINTER)
+ensure_file_binding(CLAUDE_DIR / "CLAUDE.md", "\n" + POINTER)  # ~/.claude ou $CLAUDE_CONFIG_DIR
 ensure_file_binding(HOME / ".codeium/windsurf/memories/global_rules.md", POINTER)
 ensure_file_binding(HOME / ".codex/AGENTS.md", AGENTS_MD)
 ensure_file_binding(HOME / ".config/opencode/AGENTS.md", AGENTS_MD)
@@ -237,23 +268,51 @@ else:
     report(str(cx), "SKIPPED", "hooks.json não existe")
 
 # claude settings.json -> SessionStart hook que imprime o bootstrap
-cl = HOME / ".claude/settings.json"
+# (~/.claude/settings.json, ou $CLAUDE_CONFIG_DIR/settings.json quando setado)
+IS_WIN = sys.platform == "win32"
+WIN_CMD = "C:\\WINDOWS\\System32\\cmd.exe"
+
+
+def claude_hook_entry():
+    if IS_WIN:
+        return {"type": "command", "command": WIN_CMD,
+                "args": ["/d", "/c", "type", str(BOOTSTRAP)], "timeout": 5}
+    # mesmo comando do plugin (src/sync.ts): cat silencioso, nunca falha
+    return {"type": "command",
+            "command": f"cat {shlex.quote(BOOTSTRAP_POSIX)} 2>/dev/null || true", "timeout": 5}
+
+
+def repair_windows_only_hook(ss) -> bool:
+    """Versões antigas deste script gravavam o hook cmd.exe também em Linux/macOS,
+    onde ele nunca imprime nada. Troca, no lugar, pelo hook POSIX."""
+    fixed = False
+    if IS_WIN:
+        return fixed
+    for group in ss:
+        hooks = group.get("hooks") if isinstance(group, dict) else None
+        if not isinstance(hooks, list):
+            continue
+        for i, h in enumerate(hooks):
+            if (isinstance(h, dict) and h.get("command") == WIN_CMD
+                    and "agent-bootstrap.md" in json.dumps(h.get("args", []))):
+                hooks[i] = claude_hook_entry()
+                fixed = True
+    return fixed
+
+
+cl = CLAUDE_DIR / "settings.json"
 if cl.exists():
     data = load_json(cl)
     if data is not None:
         hooks_root = data.setdefault("hooks", {})
         ss = hooks_root.setdefault("SessionStart", [])
         if "agent-bootstrap.md" not in json.dumps(ss):
-            ss.insert(0, {
-                "hooks": [{
-                    "type": "command",
-                    "command": "C:\\WINDOWS\\System32\\cmd.exe",
-                    "args": ["/d", "/c", "type", str(BOOTSTRAP)],
-                    "timeout": 5,
-                }]
-            })
+            ss.insert(0, {"hooks": [claude_hook_entry()]})
             save_json(cl, data)
             report(str(cl), "FIXED", "SessionStart hook adicionado")
+        elif repair_windows_only_hook(ss):
+            save_json(cl, data)
+            report(str(cl), "FIXED", "hook cmd.exe trocado pelo hook POSIX")
         else:
             report(str(cl), "OK")
 else:
@@ -304,7 +363,8 @@ if MCP_SERVER.exists():
     ensure_mcp_binding(HOME / ".cursor/mcp.json", "mcpServers", mcp_entry_stdio)
     ensure_mcp_binding(HOME / ".codeium/windsurf/mcp_config.json", "mcpServers", mcp_entry_stdio)
     ensure_mcp_binding(HOME / ".gemini/config/mcp_config.json", "mcpServers", mcp_entry_stdio)
-    ensure_mcp_binding(HOME / ".claude.json", "mcpServers", mcp_entry_stdio, create_if_missing=False)
+    # ~/.claude.json, ou $CLAUDE_CONFIG_DIR/.claude.json quando setado
+    ensure_mcp_binding(CLAUDE_JSON, "mcpServers", mcp_entry_stdio, create_if_missing=False)
     if oc.exists():
         ensure_mcp_binding(oc, "mcp", mcp_entry_opencode, create_if_missing=False)
 else:
@@ -313,6 +373,8 @@ else:
 
 # --- Relatório -----------------------------------------------------------------
 
+if CLAUDE_CUSTOM:
+    print(f"\nCLAUDE_CONFIG_DIR ativo: bindings do Claude Code em {CLAUDE_DIR} (MCP em {CLAUDE_JSON})")
 print(f"\nBootstrap canonico: {BOOTSTRAP} ({'existe' if BOOTSTRAP.exists() else 'FALTANDO!'})\n")
 width = max((len(b) for b, *_ in results), default=0)
 for binding, status, detail in results:

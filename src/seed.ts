@@ -77,10 +77,16 @@ function readIfExists(path: string): string | undefined {
 
 // Scans the harness instruction files that exist on this machine. Must run
 // BEFORE the binding sync writes pointers into those same files.
-export function harvestSources(home: string): HarvestSource[] {
+// claudeConfigDir: the resolved $CLAUDE_CONFIG_DIR when set. Its CLAUDE.md is
+// what Claude Code loads then, so it is harvested too; ~/.claude/CLAUDE.md
+// stays in the list because that is where the user's older rules usually are.
+export function harvestSources(home: string, claudeConfigDir?: string): HarvestSource[] {
   const out: HarvestSource[] = []
   const singles: Array<[string, string]> = [
     ['~/.claude/CLAUDE.md', join(home, '.claude', 'CLAUDE.md')],
+    ...(claudeConfigDir && claudeConfigDir !== join(home, '.claude')
+      ? [['$CLAUDE_CONFIG_DIR/CLAUDE.md', join(claudeConfigDir, 'CLAUDE.md')] as [string, string]]
+      : []),
     ['~/.codex/AGENTS.md', join(home, '.codex', 'AGENTS.md')],
     ['~/.config/opencode/AGENTS.md', join(home, '.config', 'opencode', 'AGENTS.md')],
     ['~/.gemini/GEMINI.md', join(home, '.gemini', 'GEMINI.md')],
