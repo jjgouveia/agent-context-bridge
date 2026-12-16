@@ -65,6 +65,13 @@ do prompt, sem depender do agente obedecer um ponteiro.
   "not enabled with current consent" — o worker assume defaults.
 - **`engines.orca` gate por contribuição**: `contributes.mcpServers` exige
   `>=1.4.276`.
+- **Claude Code com `CLAUDE_CONFIG_DIR`** (PR #2): com a variável setada, o Claude
+  Code lê `settings.json`, `CLAUDE.md` e o estado `.claude.json` de
+  `$CLAUDE_CONFIG_DIR` (o `.claude.json` nasce em `$CLAUDE_CONFIG_DIR/.claude.json`). Na
+  2.1.347, com o repo dentro do `$HOME`, o `~/.claude/CLAUDE.md` e as regras globais
+  deixaram de chegar sem erro (exit 0, stderr vazio). O sync agora segue a
+  variável; `~/.claude/rules/` segue fora do escopo (issue #3). O sync precisa
+  rodar com o mesmo `CLAUDE_CONFIG_DIR` do `claude`.
 
 ## O buraco de structured chat — FECHADO via `contributes.mcpServers`
 

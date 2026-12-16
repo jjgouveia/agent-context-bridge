@@ -130,7 +130,9 @@ Then edit `~/.agents/agent-bootstrap.md` — it's the deployed canonical file.
 The CLI is standalone (stdlib only), idempotent, and safe to re-run: it repairs
 missing pointers, registers the MCP server in each harness's global config
 (pointing at the repo's `src/mcp-server.mjs`), and backs up every JSON file to
-`.bak-agent-context-bridge` before writing.
+`.bak-agent-context-bridge` before writing. If your `claude` runs with
+`CLAUDE_CONFIG_DIR`, run the CLI with the same value (see
+[Claude Code and `CLAUDE_CONFIG_DIR`](#claude-code-and-claude_config_dir)).
 
 ## UI
 
@@ -163,21 +165,10 @@ missing pointers, registers the MCP server in each harness's global config
 |---|---|---|
 | Cursor + Devin | global rules + MCP | `~/.cursor/rules/agent-bootstrap.mdc`, `~/.cursor/mcp.json` |
 | Windsurf | global rules + MCP | `~/.codeium/windsurf/memories/global_rules.md`, `~/…/mcp_config.json` |
-| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/…`, see below) |
+| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/…`, [see below](#claude-code-and-claude_config_dir)) |
 | Codex | `SessionStart` hook + `AGENTS.md` | `~/.codex/hooks.json` |
 | OpenCode | `instructions` + `AGENTS.md` + MCP | `~/.config/opencode/opencode.json` |
 | Antigravity/Gemini | global instructions + MCP | `~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json` |
-
-**`CLAUDE_CONFIG_DIR`.** When it is set (e.g. `CLAUDE_CONFIG_DIR=~/.claude-work`),
-Claude Code reads its user config from that folder instead of `~/.claude`, and
-its state file moves with it to `$CLAUDE_CONFIG_DIR/.claude.json`. Sync follows
-the same variable: `CLAUDE.md`, the `SessionStart` hook (`settings.json`) and the
-MCP entry (`.claude.json`) go into that folder; `~/.claude` and `~/.claude.json`
-are left untouched. A leading `~` is expanded. Run sync with the same value of
-the variable your `claude` runs with. As with `~/.claude`, `settings.json` and
-`.claude.json` are only edited when they already exist (start `claude` once, or
-create `settings.json` with `{}`). Global rules in `~/.claude/rules/` are not
-managed by this plugin.
 
 Every MCP binding points at the bundled `src/mcp-server.mjs` (self-located
 path via `import.meta.url`) — serving `read_agent_context` +
@@ -186,6 +177,63 @@ path via `import.meta.url`) — serving `read_agent_context` +
 Before any write to a JSON config, sync saves a `.bak-agent-context-bridge`
 copy next to it. Text bindings are append-only (a pointer line) and never
 rewritten.
+
+### Claude Code and `CLAUDE_CONFIG_DIR`
+
+When `CLAUDE_CONFIG_DIR` is set (e.g. `CLAUDE_CONFIG_DIR=$HOME/.claude-work`), Claude Code
+reads its user config from that folder instead of `~/.claude`, and its state file
+moves with it to `$CLAUDE_CONFIG_DIR/.claude.json` (verified on 2.1.346 and 2.1.347).
+Sync and unsync (plugin and CLI) follow the same variable:
+
+| `CLAUDE_CONFIG_DIR` | `CLAUDE.md` + `SessionStart` hook | MCP entry |
+|---|---|---|
+| unset or empty | `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | `~/.claude.json` |
+| set | `$CLAUDE_CONFIG_DIR/CLAUDE.md`, `$CLAUDE_CONFIG_DIR/settings.json` | `$CLAUDE_CONFIG_DIR/.claude.json` |
+
+- When the variable is set, `~/.claude` and `~/.claude.json` are left untouched.
+- A leading `~` in the value is expanded by the bridge. Claude Code itself does
+  **not** expand a literal `~` that reached it inside quotes
+  (`CLAUDE_CONFIG_DIR="~/.claude-work"`), so prefer `$HOME/...` or an absolute path.
+- Sync is idempotent: re-running it with the same value changes nothing.
+- The CLI's Claude hook is now the POSIX `cat` command off Windows. Older versions
+  wrote a `cmd.exe` hook on every OS, so it never ran on Linux/macOS; re-running
+  the CLI repairs that hook in place.
+
+**Why it matters.** On Claude Code 2.1.347, with `CLAUDE_CONFIG_DIR` set and the
+repo inside `$HOME`, `~/.claude/CLAUDE.md` and the global rules silently stopped
+reaching the request (exit 0, empty stderr; 2.1.346 still sent them). Older
+bridge versions wrote only to `~/.claude` / `~/.claude.json`, so the pointer, the hook
+and the MCP entry never reached the session either. With the current version,
+the global `CLAUDE.md` content (via the bootstrap + hook), the `agent-bootstrap.md`
+pointer and the `read_agent_context` tool reach the session again.
+
+**Recommendations.**
+
+- Run sync with the **same** `CLAUDE_CONFIG_DIR` value your `claude` runs with. A
+  process without the variable in its environment (e.g. an Orca worker started
+  from a shell that doesn't export it) keeps writing to `~/.claude`:
+
+  ```bash
+  CLAUDE_CONFIG_DIR="$HOME/.claude-work" python cli/sync-agent-context.py
+  ```
+
+- Pin your Claude Code version and upgrade deliberately; config loading has
+  changed between patch releases.
+- Keep a canary: a harmless rule in the bootstrap (e.g. "reply with CANARY-OK
+  when asked for the canary") and a quick `claude -p` check after every upgrade
+  or sync, to confirm the rule actually reached the model.
+
+**Known limits** (tracked in [#3](https://github.com/jjgouveia/agent-context-bridge/issues/3)):
+
+- `~/.claude/rules/` is **not** managed by the bridge. Rules there are not copied
+  to `$CLAUDE_CONFIG_DIR`; move what must reach every agent into the bootstrap.
+- The content of `~/.claude/CLAUDE.md` (and `$CLAUDE_CONFIG_DIR/CLAUDE.md`) is only
+  harvested when `~/.agents/agent-bootstrap.md` is **created**. If the bootstrap
+  already exists, later edits to those files are not copied back; edit the
+  bootstrap instead.
+- `settings.json` and `.claude.json` are only edited when they already exist (start
+  `claude` once with the variable set, or create `settings.json` with `{}`).
+- Sync must see the same `CLAUDE_CONFIG_DIR` as `claude` (see above).
 
 ## When an edit to the bootstrap reaches agents
 
@@ -216,7 +264,15 @@ All of these were hit and solved during development:
   model skips it, the session still has the MCP tool and the file bindings.
 - **Sync says SKIPPED for `~/.claude.json` / `opencode.json`** — those files
   are only edited if they already exist (they belong to other tools); the
-  plugin never creates them.
+  plugin never creates them. With `CLAUDE_CONFIG_DIR` set, the file checked is
+  `$CLAUDE_CONFIG_DIR/.claude.json`.
+- **Claude Code stopped seeing the global `CLAUDE.md`/rules (no error)** — typical
+  of 2.1.347 with `CLAUDE_CONFIG_DIR` set. Update the bridge, re-run sync with the
+  same `CLAUDE_CONFIG_DIR` as `claude`, and check the canary. Rules in
+  `~/.claude/rules/` still won't arrive
+  ([#3](https://github.com/jjgouveia/agent-context-bridge/issues/3)).
+- **Claude hook never runs on Linux/macOS (CLI)** — older CLI versions wrote a
+  `cmd.exe` hook everywhere; re-run `python cli/sync-agent-context.py` to repair it.
 
 ## FAQ
 
@@ -413,7 +469,9 @@ Depois edite `~/.agents/agent-bootstrap.md` — é o arquivo canônico publicado
 O CLI é standalone (só stdlib), idempotente e seguro de re-rodar: repara
 ponteiros faltantes, registra o MCP server nos configs globais de cada harness
 (apontando para o `src/mcp-server.mjs` do repo) e faz backup de todo JSON em
-`.bak-agent-context-bridge` antes de escrever.
+`.bak-agent-context-bridge` antes de escrever. Se o seu `claude` roda com
+`CLAUDE_CONFIG_DIR`, rode o CLI com o mesmo valor (ver
+[Claude Code e `CLAUDE_CONFIG_DIR`](#claude-code-e-claude_config_dir)).
 
 ### UI
 
@@ -446,20 +504,10 @@ ponteiros faltantes, registra o MCP server nos configs globais de cada harness
 |---|---|---|
 | Cursor + Devin | regras globais + MCP | `~/.cursor/rules/agent-bootstrap.mdc`, `~/.cursor/mcp.json` |
 | Windsurf | global rules + MCP | `~/.codeium/windsurf/memories/global_rules.md`, `~/…/mcp_config.json` |
-| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` (ou `$CLAUDE_CONFIG_DIR/…`, ver abaixo) |
+| Claude Code | `SessionStart` hook + `CLAUDE.md` + MCP | `~/.claude/settings.json`, `~/.claude.json` (ou `$CLAUDE_CONFIG_DIR/…`, [ver abaixo](#claude-code-e-claude_config_dir)) |
 | Codex | `SessionStart` hook + `AGENTS.md` | `~/.codex/hooks.json` |
 | OpenCode | `instructions` + `AGENTS.md` + MCP | `~/.config/opencode/opencode.json` |
 | Antigravity/Gemini | global instructions + MCP | `~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json` |
-
-**`CLAUDE_CONFIG_DIR`.** Quando está setada (ex.: `CLAUDE_CONFIG_DIR=~/.claude-work`),
-o Claude Code lê a config de usuário dessa pasta em vez de `~/.claude`, e o
-arquivo de estado vai junto para `$CLAUDE_CONFIG_DIR/.claude.json`. O sync segue a
-mesma variável: `CLAUDE.md`, o hook `SessionStart` (`settings.json`) e a entrada
-MCP (`.claude.json`) vão para essa pasta; `~/.claude` e `~/.claude.json` ficam
-intocados. `~` no começo é expandido. Rode o sync com o mesmo valor da variável
-com que o `claude` roda. Como em `~/.claude`, `settings.json` e `.claude.json` só
-são editados se já existirem (abra o `claude` uma vez, ou crie o `settings.json`
-com `{}`). Regras globais em `~/.claude/rules/` não são geridas pelo plugin.
 
 Todos os bindings MCP apontam para o `src/mcp-server.mjs` bundled (path
 auto-localizado via `import.meta.url`) — serve `read_agent_context` +
@@ -468,6 +516,63 @@ auto-localizado via `import.meta.url`) — serve `read_agent_context` +
 Antes de qualquer escrita em config JSON, o sync salva uma cópia
 `.bak-agent-context-bridge` ao lado do arquivo. Bindings de texto são
 append-only (uma linha de ponteiro) e nunca reescritos.
+
+#### Claude Code e `CLAUDE_CONFIG_DIR`
+
+Quando `CLAUDE_CONFIG_DIR` está setada (ex.: `CLAUDE_CONFIG_DIR=$HOME/.claude-work`), o
+Claude Code lê a config de usuário dessa pasta em vez de `~/.claude`, e o arquivo
+de estado vai junto para `$CLAUDE_CONFIG_DIR/.claude.json` (verificado na 2.1.346 e
+na 2.1.347). Sync e unsync (plugin e CLI) seguem a mesma variável:
+
+| `CLAUDE_CONFIG_DIR` | `CLAUDE.md` + hook `SessionStart` | Entrada MCP |
+|---|---|---|
+| ausente ou vazia | `~/.claude/CLAUDE.md`, `~/.claude/settings.json` | `~/.claude.json` |
+| setada | `$CLAUDE_CONFIG_DIR/CLAUDE.md`, `$CLAUDE_CONFIG_DIR/settings.json` | `$CLAUDE_CONFIG_DIR/.claude.json` |
+
+- Com a variável setada, `~/.claude` e `~/.claude.json` ficam intocados.
+- `~` no começo do valor é expandido pelo bridge. O próprio Claude Code **não**
+  expande um `~` literal que chegou entre aspas (`CLAUDE_CONFIG_DIR="~/.claude-work"`);
+  prefira `$HOME/...` ou caminho absoluto.
+- O sync é idempotente: re-rodar com o mesmo valor não muda nada.
+- No CLI, fora do Windows o hook do Claude agora é o comando POSIX `cat`. Versões
+  antigas gravavam hook `cmd.exe` em qualquer SO, então ele nunca rodava em
+  Linux/macOS; re-rodar o CLI repara esse hook no lugar.
+
+**Por que importa.** No Claude Code 2.1.347, com `CLAUDE_CONFIG_DIR` setada e o repo
+dentro do `$HOME`, o `~/.claude/CLAUDE.md` e as regras globais deixaram de chegar ao
+request em silêncio (exit 0, stderr vazio; a 2.1.346 ainda mandava). Versões
+antigas do bridge gravavam só em `~/.claude` / `~/.claude.json`, então ponteiro, hook
+e MCP também não chegavam à sessão. Com a versão atual, o conteúdo do `CLAUDE.md`
+global (via bootstrap + hook), o ponteiro `agent-bootstrap.md` e a tool
+`read_agent_context` voltam a chegar.
+
+**Recomendações.**
+
+- Rode o sync com o **mesmo** valor de `CLAUDE_CONFIG_DIR` com que o `claude` roda. Um
+  processo sem a variável no ambiente (ex.: um worker do Orca iniciado de um
+  shell que não a exporta) continua gravando em `~/.claude`:
+
+  ```bash
+  CLAUDE_CONFIG_DIR="$HOME/.claude-work" python cli/sync-agent-context.py
+  ```
+
+- Fixe a versão do Claude Code e atualize de propósito; o carregamento de
+  config já mudou entre versões patch.
+- Mantenha um canário: uma regra inofensiva no bootstrap (ex.: "responda
+  CANARY-OK quando pedirem o canário") e uma checagem rápida com `claude -p`
+  depois de cada upgrade ou sync, pra confirmar que a regra chegou ao modelo.
+
+**Limites conhecidos** (acompanhados na [#3](https://github.com/jjgouveia/agent-context-bridge/issues/3)):
+
+- `~/.claude/rules/` **não** é gerido pelo bridge. As regras de lá não são
+  copiadas para `$CLAUDE_CONFIG_DIR`; o que precisa chegar a todo agente deve ir
+  para o bootstrap.
+- O conteúdo do `~/.claude/CLAUDE.md` (e do `$CLAUDE_CONFIG_DIR/CLAUDE.md`) só é
+  colhido quando o `~/.agents/agent-bootstrap.md` é **criado**. Se o bootstrap já
+  existe, edições posteriores nesses arquivos não voltam; edite o bootstrap.
+- `settings.json` e `.claude.json` só são editados se já existirem (abra o
+  `claude` uma vez com a variável setada, ou crie o `settings.json` com `{}`).
+- O sync precisa ver o mesmo `CLAUDE_CONFIG_DIR` que o `claude` (ver acima).
 
 ### Quando uma edição no bootstrap chega aos agentes
 
@@ -499,7 +604,16 @@ Todos estes foram encontrados e resolvidos durante o desenvolvimento:
   CLI); se o modelo pular, a sessão ainda tem a tool MCP e os bindings.
 - **Sync mostra SKIPPED pra `~/.claude.json` / `opencode.json`** — esses
   arquivos só são editados se já existirem (pertencem a outras ferramentas);
-  o plugin nunca os cria.
+  o plugin nunca os cria. Com `CLAUDE_CONFIG_DIR` setada, o arquivo checado é
+  `$CLAUDE_CONFIG_DIR/.claude.json`.
+- **Claude Code parou de ver o `CLAUDE.md`/regras globais (sem erro)** — típico
+  da 2.1.347 com `CLAUDE_CONFIG_DIR` setada. Atualize o bridge, re-rode o sync com o
+  mesmo `CLAUDE_CONFIG_DIR` do `claude` e confira o canário. Regras em
+  `~/.claude/rules/` continuam sem chegar
+  ([#3](https://github.com/jjgouveia/agent-context-bridge/issues/3)).
+- **Hook do Claude nunca roda em Linux/macOS (CLI)** — versões antigas do CLI
+  gravavam hook `cmd.exe` em todo SO; re-rode `python cli/sync-agent-context.py`
+  pra reparar.
 
 ### FAQ
 
